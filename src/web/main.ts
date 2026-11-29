@@ -14,12 +14,12 @@ import {
   type ScheduledJob,
   type ServerMsg,
   type SessionInfo,
-  type SessionsMsg,
   type TranscriptMessage,
   type TranscriptMsg,
   type TranscriptPart,
 } from "@/web/protocol";
-import { groupSessions } from "@/web/sessionGroups";
+import { MobileWorkspace } from "@/web/workspace";
+import { isWorkspaceData, type WorkspaceAction } from "@/web/workspaceProtocol";
 import "@/web/style.css";
 
 // ── WebSocket wire protocol (see src-tauri/src/modules/web/mod.rs) ──────
@@ -85,8 +85,11 @@ type Submission = {
   afterId: string | null;
 };
 let pendingSubmission: Submission | null = null;
-let uncertainSubmission: Submission | null = null;
+const uncertainSubmissions = new Map<number, Submission>();
+const projectDrafts = new Map<number, string>();
+let composerLeafId: number | null = null;
 let submissionTimer: number | null = null;
+let sendFeedbackTimer: number | undefined;
 
 function finishSubmission(accepted: boolean, message?: string): void {
   const pending = pendingSubmission;
@@ -94,13 +97,14 @@ function finishSubmission(accepted: boolean, message?: string): void {
   pendingSubmission = null;
   if (submissionTimer !== null) window.clearTimeout(submissionTimer);
   submissionTimer = null;
-  $("#btn-send").removeAttribute("disabled");
+  sendButton.disabled = false;
   if (!accepted) {
-    uncertainSubmission = pending;
+    uncertainSubmissions.set(pending.leafId, pending);
+    resetSendFeedback();
     toast(message || "发送未确认，内容已保留，请先检查终端");
     return;
   }
-  uncertainSubmission = null;
+  uncertainSubmissions.delete(pending.leafId);
   if (attachedId === pending.leafId) {
     conv.noteSent(pending.text);
     if (
@@ -118,7 +122,10 @@ function finishSubmission(accepted: boolean, message?: string): void {
     inputEl.value = "";
     autoGrow();
   }
-  toast("已写入终端");
+  sendButton.textContent = "✓";
+  sendButton.dataset.sent = "true";
+  sendButton.setAttribute("aria-label", "已写入终端，发送下一条消息");
+  sendFeedbackTimer = window.setTimeout(resetSendFeedback, 850);
 }
 
 /** Commands queued to run later, as the server last reported them. */
@@ -162,15 +169,15 @@ const app = $("#app");
 
 app.innerHTML = `
   <div class="topbar">
-    <button id="btn-list" class="icon-btn" title="切换窗口">☰</button>
+    <button id="btn-list" class="workspace-tool" type="button" aria-label="切换项目">项目</button>
     <span id="title">awei-work</span>
-    <span id="status" class="status"></span>
+    <span id="status" class="status" role="status"></span>
   </div>
   <div id="agents" class="agents" hidden></div>
   <div id="thread" class="thread">
     <div id="empty-hint" class="empty-hint" hidden>
-      <div class="empty-title">没有活动终端</div>
-      <div class="empty-sub">在桌面端打开一个命令行后，这里会自动显示</div>
+      <div class="empty-title">选择项目</div>
+      <div class="empty-sub">从顶部项目列表打开终端</div>
     </div>
     <div id="stream" class="stream">
       <div id="turns" class="bubbles"></div>
@@ -217,13 +224,6 @@ app.innerHTML = `
       <button id="btn-send" class="send-btn" type="button" aria-label="发送消息">发送</button>
     </div>
   </div>
-  <div id="sheet" class="sheet" hidden>
-    <div class="sheet-head">
-      <span>切换窗口</span>
-      <button id="btn-close-sheet" class="icon-btn">✕</button>
-    </div>
-    <ul id="session-list" class="session-list"></ul>
-  </div>
   <div id="toast" class="toast" hidden></div>
 `;
 
@@ -232,10 +232,9 @@ const streamEl = $("#stream") as HTMLDivElement;
 const turnsEl = $("#turns") as HTMLDivElement;
 const emptyHint = $("#empty-hint") as HTMLDivElement;
 const statusEl = $("#status") as HTMLSpanElement;
-const sheetEl = $("#sheet") as HTMLDivElement;
-const sessionListEl = $("#session-list") as HTMLUListElement;
 const toastEl = $("#toast") as HTMLDivElement;
 const inputEl = $("#input") as HTMLTextAreaElement;
+const sendButton = $("#btn-send") as HTMLButtonElement;
 const liveBlocksEl = $("#live-blocks") as HTMLDivElement;
 const pendingEl = $("#pending") as HTMLDivElement;
 const progStatusEl = $("#progstatus") as HTMLDivElement;
@@ -1186,8 +1185,16 @@ let wsSeq = 0;
 let seedPending = false;
 
 function setStatus(text: string, tone: "ok" | "err" | "warn" = "ok") {
+  if (statusEl.textContent === text && statusEl.dataset.tone === tone) return;
   statusEl.textContent = text;
   statusEl.dataset.tone = tone;
+}
+
+function resetSendFeedback() {
+  window.clearTimeout(sendFeedbackTimer);
+  sendButton.textContent = "发送";
+  delete sendButton.dataset.sent;
+  sendButton.setAttribute("aria-label", "发送消息");
 }
 
 let toastTimer: number | null = null;
@@ -1203,6 +1210,46 @@ function toast(text: string) {
 function send(obj: unknown) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
+
+let workspaceRequestId = 0;
+let workspaceRequest: {
+  id: string;
+  finish: (accepted: boolean, message?: string) => void;
+} | null = null;
+
+function sendWorkspaceAction(action: WorkspaceAction): Promise<string | null> {
+  const socket = ws;
+  if (socket?.readyState !== WebSocket.OPEN)
+    return Promise.reject(new Error("桌面连接已断开"));
+  if (workspaceRequest) return Promise.reject(new Error("上一项操作仍在进行"));
+  return new Promise((resolve, reject) => {
+    const id = String(++workspaceRequestId);
+    const finish = (accepted: boolean, message?: string) => {
+      if (workspaceRequest?.id !== id) return;
+      workspaceRequest = null;
+      window.clearTimeout(timer);
+      if (accepted) resolve(message ?? null);
+      else reject(new Error(message || "操作未完成，请检查桌面端"));
+    };
+    const timer = window.setTimeout(
+      () => finish(false, "桌面端未确认，请检查当前状态"),
+      125_000,
+    );
+    workspaceRequest = { id, finish };
+    try {
+      socket.send(JSON.stringify({ workspaceAction: { id, action } }));
+    } catch {
+      finish(false, "操作发送失败");
+    }
+  });
+}
+
+const mobileWorkspace = new MobileWorkspace(app, $(".topbar"), $("#btn-list"), {
+  attach: attachTo,
+  request: sendWorkspaceAction,
+  selectedLeaf: () => pendingAttachId ?? attachedId ?? lastAttachedId,
+  notice: toast,
+});
 
 function connect() {
   const mySeq = ++wsSeq;
@@ -1262,6 +1309,8 @@ function connect() {
     setStatus("已断开", "err");
     finishSubmission(false, "连接中断，发送结果未确认，内容已保留");
     finishSchedule(false, "连接中断，定时任务结果未确认，内容已保留");
+    workspaceRequest?.finish(false, "连接中断，操作结果未确认");
+    rememberDraft();
     attachedId = null;
     pendingAttachId = null;
     clearOpeningRetry();
@@ -1278,6 +1327,15 @@ function handleText(raw: unknown) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const msg = raw as ServerMsg;
   switch (msg.type) {
+    case "workspace":
+      if ("data" in raw && isWorkspaceData(raw.data))
+        mobileWorkspace.receive(raw.data);
+      break;
+    case "workspaceAck":
+      if (workspaceRequest && msg.requestId === workspaceRequest.id) {
+        workspaceRequest.finish(msg.accepted === true, msg.message);
+      }
+      break;
     case "scheduleAck":
       if (msg.requestId === pendingSchedule?.id)
         finishSchedule(msg.accepted === true, msg.message);
@@ -1304,10 +1362,13 @@ function handleText(raw: unknown) {
       break;
     case "sessions": {
       if (!isSessionsMsg(raw)) break;
-      renderSessions(raw);
       const sessions = raw.sessions;
-      emptyHint.hidden = sessions.length !== 0;
+      knownSessions = sessions;
+      mobileWorkspace.receiveSessions(sessions);
+      render();
       const live = sessions.filter((s) => s.live);
+      emptyHint.hidden =
+        attachedId !== null || pendingAttachId !== null || live.length > 0;
       const target =
         pendingAttachId !== null
           ? live.some((s) => s.id === pendingAttachId)
@@ -1337,6 +1398,7 @@ function handleText(raw: unknown) {
       if (typeof msg.id !== "number") break;
       attachedId = msg.id;
       lastAttachedId = msg.id;
+      mobileWorkspace.syncSelection();
       conv.setAgent(typeof msg.agent === "string" ? msg.agent : null);
       // Parse at the grid the stream is actually laid out against (the
       // owner's), not the phone's preference: the server reports it before
@@ -1352,7 +1414,7 @@ function handleText(raw: unknown) {
       seedPending = msg.seed === true;
       if (!seedPending) conv.setAltScreen(msg.alt === true);
       emptyHint.hidden = true;
-      setStatus(`会话 #${msg.id}`);
+      setStatus("已连接");
       send({ list: true });
       break;
     case "transcript": {
@@ -1399,6 +1461,7 @@ function handleText(raw: unknown) {
         lastAttachedId = null;
       }
       if (pendingAttachId === msg.id) pendingAttachId = null;
+      mobileWorkspace.syncSelection();
       break;
     case "error":
       toast(msg.message || "错误");
@@ -1446,78 +1509,33 @@ function scheduleOpeningRetry(id: number) {
   }, 1500);
 }
 
-// ── Session sheet ────────────────────────────────────────────────────────
-function renderSessions(msg: SessionsMsg) {
-  sessionListEl.innerHTML = "";
-  const sessions = msg.sessions;
-  knownSessions = sessions;
-  render();
-  const spaces = msg.spaces ?? [];
-  if (sessions.length === 0 && spaces.length === 0) {
-    const li = document.createElement("li");
-    li.className = "session-empty";
-    li.textContent = "没有活动会话";
-    sessionListEl.appendChild(li);
-    return;
-  }
-  for (const group of groupSessions(sessions, spaces))
-    appendGroupRow(group.name, group.sessions);
+function rememberDraft() {
+  if (composerLeafId === null) return;
+  if (inputEl.value) projectDrafts.set(composerLeafId, inputEl.value);
+  else projectDrafts.delete(composerLeafId);
 }
 
-function appendGroupRow(name: string, list: SessionInfo[]) {
-  const head = document.createElement("li");
-  head.className = "session-group";
-  head.textContent = name;
-  sessionListEl.appendChild(head);
-  if (list.length === 0) {
-    const li = document.createElement("li");
-    li.className = "session-empty";
-    li.textContent = "暂无终端";
-    sessionListEl.appendChild(li);
-    return;
-  }
-  for (const s of list) {
-    const li = document.createElement("li");
-    li.className = `session-item${s.id === attachedId ? " active" : ""}`;
-    li.dataset.leaf = String(s.id);
-    li.tabIndex = 0;
-    li.setAttribute("role", "button");
-    li.title = s.cwd ?? s.title ?? `会话 #${s.id}`;
-    const label = s.title || s.cwd || `会话 #${s.id}`;
-    const cwd = s.cwd
-      ? s.cwd.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || s.cwd
-      : "";
-    li.innerHTML = `<span class="session-name">${escapeHtml(label)}${
-      cwd ? ` · ${escapeHtml(cwd)}` : ""
-    }</span>
-      <span class="session-viewers">${s.active ? "当前" : s.live ? "" : "未打开"}</span>`;
-    li.addEventListener("click", () => {
-      attachTo(s.id);
-      closeSheet();
-    });
-    li.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      attachTo(s.id);
-      closeSheet();
-    });
-    sessionListEl.appendChild(li);
-  }
-}
-
-function attachTo(id: number) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+function attachTo(id: number): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   if (attachedId === id && lastAttachedId === id) {
     send({ list: true });
-    return;
+    return true;
   }
   finishSubmission(false, "已切换终端，原消息结果未确认，内容已保留");
   finishSchedule(false, "已切换终端，定时任务结果未确认，内容已保留");
+  if (id !== composerLeafId) {
+    rememberDraft();
+    composerLeafId = id;
+    inputEl.value = projectDrafts.get(id) ?? "";
+    autoGrow();
+  }
+  resetSendFeedback();
   if (pendingAttachId !== id) {
     clearOpeningRetry();
     openingRetries = 0;
   }
   pendingAttachId = id;
+  emptyHint.hidden = true;
   seedPending = false;
   transcript = null;
   awaitingTranscript = [];
@@ -1527,30 +1545,13 @@ function attachTo(id: number) {
   // conversation over rather than splicing it onto the old one.
   conv.reset();
   attachedId = null;
+  mobileWorkspace.syncSelection();
   // No grid preference: the PTY stays exactly as the desktop has it, so the
   // program is laid out at the screen the desktop is showing and typing from
   // the phone never reflows it. Omitting cols/rows is what tells the server
   // this viewer will not claim the size.
   send({ attach: id });
-}
-
-function escapeHtml(s: string): string {
-  const entities: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-  return s.replace(/[&<>"']/g, (c) => entities[c] ?? c);
-}
-
-function openSheet() {
-  sheetEl.hidden = false;
-  send({ list: true });
-}
-function closeSheet() {
-  sheetEl.hidden = true;
+  return true;
 }
 
 // ── Input ────────────────────────────────────────────────────────────────
@@ -1604,7 +1605,7 @@ function submit() {
     toast("未确认的对话记录过多，请等待记录刷新，当前输入已保留");
     return;
   }
-  const previous = uncertainSubmission;
+  const previous = uncertainSubmissions.get(attachedId);
   const id =
     previous?.leafId === attachedId && previous.text === text
       ? previous.id
@@ -1615,7 +1616,8 @@ function submit() {
     leafId: attachedId,
     afterId: transcript ? lastUserId(transcript) : null,
   };
-  $("#btn-send").setAttribute("disabled", "");
+  resetSendFeedback();
+  sendButton.disabled = true;
   submissionTimer = window.setTimeout(
     () => finishSubmission(false, "发送结果未确认，内容已保留，请先检查终端"),
     15_000,
@@ -1688,9 +1690,7 @@ $("#sched-go").addEventListener("click", () => {
 });
 
 toBottomEl.addEventListener("click", followToBottom);
-$("#btn-send").addEventListener("click", submit);
-$("#btn-list").addEventListener("click", openSheet);
-$("#btn-close-sheet").addEventListener("click", closeSheet);
+sendButton.addEventListener("click", submit);
 
 // Control keys: the things a shell needs that a soft keyboard has no key for.
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {

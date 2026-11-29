@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { errorToast } from "@/lib/errorToast";
+import { flashSurface } from "@/lib/flashSurface";
 import {
   Dialog,
   DialogContent,
@@ -37,6 +38,7 @@ const initial = (): BrowserState => ({
 });
 
 type FileEdit = { directory: string; oldName?: string; name: string };
+type Received = { side: Side; directory: string; names: ReadonlySet<string> };
 
 const FILE_ROW =
   "grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 px-2 py-1 @min-[20rem]:grid-cols-[1rem_minmax(0,1fr)_3.5rem_7rem]";
@@ -89,6 +91,7 @@ export function SshFiles({
   const [message, setMessage] = useState("");
   const [overwrite, setOverwrite] = useState(false);
   const [pending, setPending] = useState<Side | null>(null);
+  const [received, setReceived] = useState<Received | null>(null);
   const live = useRef(false);
   const gate = useRef(false);
   const task = useRef<string | null>(null);
@@ -117,7 +120,7 @@ export function SshFiles({
               if (current()) errorToast("保存 SSH 目录失败", error);
             },
           );
-          return;
+          return listing;
         } catch (error) {
           if (!current()) return;
           message = String(error);
@@ -188,6 +191,7 @@ export function SshFiles({
     setCancelling(false);
     setPending(null);
     setMessage("");
+    setReceived(null);
     const taskId = crypto.randomUUID();
     task.current = taskId;
     setProgress({ taskId, file: "准备传输…", bytes: 0, files: 0 });
@@ -195,6 +199,7 @@ export function SshFiles({
     onProgress.onmessage = (value) => {
       if (live.current && task.current === value.taskId) setProgress(value);
     };
+    let completed = false;
     void invoke<TransferProgress>("ssh_transfer", {
       id,
       request: {
@@ -208,6 +213,7 @@ export function SshFiles({
       onProgress,
     })
       .then((result) => {
+        completed = true;
         if (live.current) {
           setProgress(result);
           setMessage(
@@ -218,14 +224,25 @@ export function SshFiles({
       .catch((error: unknown) => {
         if (live.current) setMessage(String(error));
       })
-      .finally(() => {
+      .finally(async () => {
         gate.current = false;
         task.current = null;
         if (live.current) {
           setBusy(false);
           setCancelling(false);
-          void load("local", localDirectory);
-          void load("remote", remoteDirectory);
+          const [nextLocal, nextRemote] = await Promise.all([
+            load("local", localDirectory),
+            load("remote", remoteDirectory),
+          ]);
+          const destination = side === "local" ? "remote" : "local";
+          const listing = destination === "remote" ? nextRemote : nextLocal;
+          if (completed && listing && live.current && task.current === null) {
+            setReceived({
+              side: destination,
+              directory: listing.path,
+              names: new Set(names),
+            });
+          }
         }
       });
   };
@@ -279,6 +296,7 @@ export function SshFiles({
             side={side}
             state={side === "local" ? local : remote}
             busy={busy || mutating}
+            received={received?.side === side ? received : null}
             onEdit={(request) => edit(side, request)}
             onNavigate={(path) => void load(side, path)}
             onSelect={(name) =>
@@ -368,6 +386,7 @@ function FileList({
   side,
   state,
   busy,
+  received,
   onEdit,
   onNavigate,
   onSelect,
@@ -375,6 +394,7 @@ function FileList({
   side: Side;
   state: BrowserState;
   busy: boolean;
+  received: Received | null;
   onEdit: (request: FileEdit) => Promise<void>;
   onNavigate: (path: string) => void;
   onSelect: (name: string) => void;
@@ -385,6 +405,27 @@ function FileList({
   const [error, setError] = useState("");
   const gate = useRef(false);
   const mounted = useRef(true);
+  const filesRef = useRef<HTMLDivElement>(null);
+  const lastReceived = useRef<Received | null>(null);
+  useEffect(() => {
+    const list = filesRef.current;
+    if (
+      !list ||
+      !received ||
+      received === lastReceived.current ||
+      state.loading ||
+      state.listing?.path !== received.directory
+    )
+      return;
+    lastReceived.current = received;
+    const bounds = list.getBoundingClientRect();
+    for (const row of list.querySelectorAll<HTMLElement>("[data-ssh-entry]")) {
+      if (!received.names.has(row.dataset.sshEntry ?? "")) continue;
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+      flashSurface(row);
+    }
+  }, [received, state.loading, state.listing?.path]);
   useEffect(() => {
     setAddress(state.listing?.path ?? "");
     setError("");
@@ -483,7 +524,11 @@ function FileList({
           {state.error}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-auto" aria-busy={state.loading}>
+      <div
+        ref={filesRef}
+        className="min-h-0 flex-1 overflow-auto"
+        aria-busy={state.loading}
+      >
         {state.loading && (
           <p className="px-3 py-2 text-muted-foreground">读取中…</p>
         )}
@@ -503,6 +548,7 @@ function FileList({
           state.listing?.entries.map((entry) => (
             <div
               key={entry.name}
+              data-ssh-entry={entry.name}
               className={`${FILE_ROW} grid hover:bg-accent ${state.selected.has(entry.name) ? "bg-accent" : ""}`}
             >
               <input

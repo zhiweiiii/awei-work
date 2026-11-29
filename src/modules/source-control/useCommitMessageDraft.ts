@@ -7,10 +7,12 @@ type CommitMessageDraft = Readonly<{ message: string }>;
 type CommitMessageDrafts = {
   drafts: Map<string, CommitMessageDraft>;
   generations: Map<string, CommitMessageDraft>;
+  feedback: Set<string>;
   write: (key: string, message: string) => void;
   clear: (key: string, expected: CommitMessageDraft) => void;
   begin: (key: string) => boolean;
   finish: (key: string, message?: string) => boolean;
+  acknowledge: (key: string) => void;
 };
 
 const EMPTY_DRAFT: CommitMessageDraft = { message: "" };
@@ -28,13 +30,14 @@ export const useCommitMessageDraftStore = create<CommitMessageDrafts>(
   (set) => ({
     drafts: new Map(),
     generations: new Map(),
+    feedback: new Set(),
     write: (key, message) =>
       set((state) => {
         if ((state.drafts.get(key)?.message ?? "") === message) return state;
         const drafts = new Map(state.drafts);
         if (message || state.generations.has(key)) drafts.set(key, { message });
         else drafts.delete(key);
-        return { drafts };
+        return { drafts, feedback: clearFeedback(state.feedback, key) };
       }),
     clear: (key, expected) =>
       set((state) => {
@@ -42,7 +45,7 @@ export const useCommitMessageDraftStore = create<CommitMessageDrafts>(
         const drafts = new Map(state.drafts);
         if (state.generations.has(key)) drafts.set(key, { message: "" });
         else drafts.delete(key);
-        return { drafts };
+        return { drafts, feedback: clearFeedback(state.feedback, key) };
       }),
     begin: (key) => {
       let started = false;
@@ -70,12 +73,25 @@ export const useCommitMessageDraftStore = create<CommitMessageDrafts>(
           drafts.set(key, { message });
           applied = true;
         } else if (!drafts.get(key)?.message) drafts.delete(key);
-        return { drafts, generations };
+        return {
+          drafts,
+          generations,
+          feedback: applied ? new Set(state.feedback).add(key) : state.feedback,
+        };
       });
       return applied;
     },
+    acknowledge: (key) =>
+      set((state) => ({ feedback: clearFeedback(state.feedback, key) })),
   }),
 );
+
+function clearFeedback(feedback: Set<string>, key: string) {
+  if (!feedback.has(key)) return feedback;
+  const next = new Set(feedback);
+  next.delete(key);
+  return next;
+}
 
 export function useCommitMessageDraft(
   workspaceKey: string,

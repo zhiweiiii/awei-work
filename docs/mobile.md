@@ -36,6 +36,16 @@ Claude、Codex 和 Anti 对话来自本机 JSONL，opencode 来自只读 SQLite�
 
 等待确认期间仍可编辑；成功仅清空同终端且未改变的草稿。失败、断线或 15 秒超时保留内容，不自动重发；同一内容重试复用编号，同一 PTY 缓存最近 128 个结果。跨重启、刷新或缓存淘汰不保证恰好一次，未知结果先检查终端。
 
+切换项目时，未发送草稿按终端分屏保存在当前页面。发送确认会在原按钮位置显示短暂对勾。连接状态和面板过渡遵循系统减少动态效果设置。
+
+## 项目、用量与网关
+
+「项目」按桌面分组显示项目。可筛选、新建与重命名分组、移动项目，并选择项目里的具体分屏。顶部常驻栏同步桌面显示的项目与分组顺序，且包含手机当前正在查看的项目。当前项目保留全称，其余名称按可用宽度伸缩，空间仍不足时可横滑。已有终端直接附着，冷项目沿用桌面激活流程启动。
+
+「模型用量」同步桌面查询结果，显示 Claude Code、Codex、Anti Gemini、Anti Claude / GPT 各自的 5 小时和周额度及重置时间。手机刷新请求走桌面的同一查询入口，并合并在途查询。
+
+「模型网关」可为 Claude Code、Codex 与 Anti 选择桌面已配置的供应商，支持全局、当前项目、跟随全局和直连。供应商地址与 API Key 留在桌面。应用前复用桌面接口检测和空闲终端重启流程，运行中的命令行在重开后应用。
+
 ## 显示与交互
 
 完整内容比较后原位更新 DOM，保留工具展开、选择及滚动。用户文本原样显示；助手 Markdown 安全构造 DOM，不执行 HTML、不加载远程图片。代码/工具输出在块内横向滚动，正文适宽。
@@ -46,6 +56,6 @@ Claude、Codex 和 Anti 对话来自本机 JSONL，opencode 来自只读 SQLite�
 
 ## 协议与构建
 
-`/ws` 首帧支持 `attach` 和 `list`，后续支持 `submit`、控制字节、`scheduleAdd`、`scheduleCancel`；服务端推送 sessions、attached、agent、transcript、resized、writeAck、scheduleAck、exit/error。具体字段与校验以 `src/web/protocol.ts` 和原生实现为准。
+`/ws` 支持 `attach`、`list`、`submit`、控制字节、`scheduleAdd`、`scheduleCancel` 和 `workspaceAction`。工作区状态变动时推送 `workspace`，分组、网关和用量操作通过 `workspaceAck` 确认。具体字段与校验以 `src/web/protocol.ts`、`src/web/workspaceProtocol.ts` 和原生实现为准。
 
 慢消费者被驱逐并重连，不能拖住 PTY；输出排空不依赖手机输入。`pnpm build:web` 将 JS/CSS 内联到 `src-tauri/web.html`，Rust 构建嵌入该文件，完整打包会自动先构建手机页。

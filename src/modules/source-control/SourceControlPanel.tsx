@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { errorToast } from "@/lib/errorToast";
+import { flashSurface } from "@/lib/flashSurface";
 import { gatewayCommitMessageModels } from "@/lib/gitCommitMessageModel";
 import { type GitRepoHead, type GitStatusSnapshot, native } from "@/lib/native";
 import { pathBasename as basename } from "@/lib/pathIdentity";
@@ -736,6 +737,21 @@ function ScopedSourceControlPanel({
   const draftBusy = useCommitMessageDraftStore(
     (state) => draftKey !== null && state.generations.has(draftKey),
   );
+  const generatedFeedback = useCommitMessageDraftStore(
+    (state) => draftKey !== null && state.feedback.has(draftKey),
+  );
+  const draftSurface = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (
+      panelState !== "ready" ||
+      !draftKey ||
+      !generatedFeedback ||
+      !draftSurface.current
+    )
+      return;
+    flashSurface(draftSurface.current);
+    useCommitMessageDraftStore.getState().acknowledge(draftKey);
+  }, [draftKey, generatedFeedback, panelState]);
   const rowIdPrefix = useId();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -1269,6 +1285,7 @@ function ScopedSourceControlPanel({
           <>
             <div className="relative shrink-0 space-y-2 border-b border-border/40 bg-gradient-to-b from-card/65 to-card/30 px-2.5 pb-2.5 pt-2.5">
               <div
+                ref={draftSurface}
                 className={cn(
                   "relative rounded-lg border bg-background/95 shadow-sm transition-colors",
                   scm.commitMessage.length > 0

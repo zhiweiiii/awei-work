@@ -71,28 +71,17 @@ body {
 .status {
   font-size: 11px;
   color: var(--muted);
+  flex: none;
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .status[data-tone="err"] {
   color: #f85149;
 }
 .status[data-tone="warn"] {
   color: #d29922;
-}
-
-.icon-btn {
-  border: none;
-  background: transparent;
-  color: var(--fg);
-  font-size: 16px;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-}
-.icon-btn:active {
-  background: rgba(255, 255, 255, 0.08);
 }
 
 /* ── Thread ──────────────────────────────────────────────────────────── */
@@ -356,6 +345,11 @@ body {
   background: #79b8ff;
 }
 
+.send-btn[data-sent="true"] {
+  background: #7ee787;
+  font-size: 19px;
+}
+
 /* ── Empty state ─────────────────────────────────────────────────────── */
 .empty-hint {
   position: absolute;
@@ -380,81 +374,18 @@ body {
   padding: 0 32px;
 }
 
-/* ── Session sheet ───────────────────────────────────────────────────── */
-.sheet {
-  position: absolute;
-  inset: 0;
-  background: rgba(1, 4, 9, 0.6);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+@media (prefers-reduced-motion: no-preference) {
+  .status { transition: color 160ms ease-out; }
+  .send-btn { transition: background-color 160ms ease-out; }
+  .send-btn[data-sent="true"] { animation: send-confirmed 160ms ease-out; }
+  @keyframes send-confirmed {
+    from { transform: scale(0.94); }
+    to { transform: scale(1); }
+  }
 }
 
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--sheet-bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.session-list {
-  list-style: none;
-  margin: 0;
-  padding: 4px 0 calc(8px + env(safe-area-inset-bottom));
-  max-height: calc(var(--app-height, 100dvh) - 70px);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  background: var(--sheet-bg);
-}
-
-.session-group {
-  padding: 8px 16px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--sheet-bg);
-  position: sticky;
-  top: 0;
-}
-
-.session-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  cursor: pointer;
-}
-.session-item:active {
-  background: rgba(88, 166, 255, 0.12);
-}
-.session-item.active {
-  background: rgba(88, 166, 255, 0.15);
-}
-.session-name {
-  flex: 1;
-  font-size: 13px;
-  font-family: var(--mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-viewers {
-  font-size: 11px;
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.session-empty {
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 12px;
+@media (prefers-reduced-motion: reduce) {
+  .agents *, .thinking * { animation: none !important; }
 }
 
 /* ── Toast ───────────────────────────────────────────────────────────── */

@@ -24,6 +24,7 @@ import {
 } from "@/lib/native";
 import { pathBasename as basename } from "@/lib/pathIdentity";
 import { cn } from "@/lib/utils";
+import { flashSurface } from "@/lib/flashSurface";
 import { useAsyncQuery } from "@/modules/command-palette/hooks/useAsyncQuery";
 import { fileIconUrl } from "@/modules/explorer/lib/iconResolver";
 import {
@@ -425,12 +426,22 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
       getItemKey: (index) => filtered[index]?.sha ?? index,
     });
 
+    const flashCommit = useRef<string | null>(null);
     const jumpFind = useCallback(
       (i: number) => {
         const c = findMatches[i];
         if (!c) return;
         const idx = filtered.findIndex((x) => x.sha === c.sha);
-        if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "center" });
+        if (idx < 0) return;
+        flashCommit.current = c.sha;
+        virtualizer.scrollToIndex(idx, { align: "center" });
+        const row = scrollRef.current?.querySelector<HTMLElement>(
+          `[data-commit-flash="${CSS.escape(c.sha)}"]`,
+        );
+        if (row) {
+          flashCommit.current = null;
+          flashSurface(row.querySelector<HTMLButtonElement>("button") ?? row);
+        }
       },
       [findMatches, filtered, virtualizer],
     );
@@ -784,6 +795,16 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
                     return (
                       <div
                         key={virtualRow.key}
+                        data-commit-flash={commit.sha}
+                        ref={(node) => {
+                          if (node && flashCommit.current === commit.sha) {
+                            flashCommit.current = null;
+                            flashSurface(
+                              node.querySelector<HTMLButtonElement>("button") ??
+                                node,
+                            );
+                          }
+                        }}
                         style={{
                           position: "absolute",
                           top: 0,

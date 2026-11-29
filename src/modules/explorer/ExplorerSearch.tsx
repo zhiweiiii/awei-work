@@ -1,6 +1,7 @@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { pathBasename as basename } from "@/lib/pathIdentity";
 import { cn } from "@/lib/utils";
+import { flashSurface } from "@/lib/flashSurface";
 import { useContentSearch } from "@/modules/command-palette/hooks/useContentSearch";
 import { useAsyncQuery } from "@/modules/command-palette/hooks/useAsyncQuery";
 import {
@@ -157,9 +158,17 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
     );
 
     const openHit = useCallback(
-      (r: (typeof results)[number]) => {
-        if (r.kind === "file" && r.hit.is_dir) onOpenDirectory(r.hit.path);
-        else if (r.kind === "file") onOpenFile(r.hit.path);
+      (r: (typeof results)[number], index: number) => {
+        if (r.kind === "file" && r.hit.is_dir) {
+          onOpenDirectory(r.hit.path);
+          return;
+        }
+        flashSurface(
+          scrollRef.current?.querySelector<HTMLElement>(
+            `[data-index="${index}"]`,
+          ),
+        );
+        if (r.kind === "file") onOpenFile(r.hit.path);
         else onOpenFile(r.hit.path, r.hit.line);
       },
       [onOpenFile, onOpenDirectory],
@@ -207,7 +216,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
                 } else if (e.key === "Enter") {
                   e.preventDefault();
                   const r = results[activeIndex];
-                  if (r) openHit(r);
+                  if (r) openHit(r, activeIndex);
                 }
               }
             }}
@@ -266,7 +275,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
                         key={`file:${r.hit.path}`}
                         type="button"
                         data-index={index}
-                        onClick={() => openHit(r)}
+                        onClick={() => openHit(r, index)}
                         onMouseEnter={() => {
                           if (Date.now() - lastKeyboardNavAt.current > 250) {
                             setActiveIndex(index);
@@ -304,7 +313,7 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
                       key={`content:${hit.path}:${hit.line}`}
                       type="button"
                       data-index={index}
-                      onClick={() => openHit(r)}
+                      onClick={() => openHit(r, index)}
                       onMouseEnter={() => {
                         if (Date.now() - lastKeyboardNavAt.current > 250) {
                           setActiveIndex(index);

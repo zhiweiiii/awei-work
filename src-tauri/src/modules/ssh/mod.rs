@@ -1,11 +1,12 @@
 mod credentials;
 pub mod entries;
 pub mod files;
+mod key_auth;
 pub mod transfer;
 
 use russh::{
     client,
-    keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
+    keys::{HashAlg, PublicKeyOrCertificate},
     ChannelMsg, ChannelWriteHalf,
 };
 use russh_sftp::client::SftpSession;
@@ -140,6 +141,7 @@ pub struct Login {
     username: String,
     auth: String,
     key_path: Option<String>,
+    certificate_path: Option<String>,
     secret: Option<String>,
     accepted_fingerprint: Option<String>,
 }
@@ -217,7 +219,7 @@ pub async fn ssh_connect(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, SshState>,
-    login: Login,
+    mut login: Login,
 ) -> Result<Connected, String> {
     main_only(&window)?;
     let _permit = state
@@ -241,11 +243,40 @@ pub async fn ssh_connect(
         || login.username.is_empty()
         || login.username.len() > 256
         || login.username.chars().any(char::is_control)
-        || !matches!(login.auth.as_str(), "password" | "key")
+        || !matches!(login.auth.as_str(), "password" | "key" | "certificate")
         || login.secret.as_ref().is_some_and(|s| s.len() > 8192)
     {
         return Err("Invalid SSH connection settings".into());
     }
+    let identity = if login.auth != "password" {
+        let key_path = login
+            .key_path
+            .filter(|path| !path.trim().is_empty())
+            .ok_or("请输入私钥路径")?;
+        let certificate_path = if login.auth == "certificate" {
+            Some(
+                login
+                    .certificate_path
+                    .filter(|path| !path.trim().is_empty())
+                    .ok_or("请输入 OpenSSH 用户证书路径")?,
+            )
+        } else {
+            None
+        };
+        let secret = login.secret.take().map(zeroize::Zeroizing::new);
+        Some(
+            crate::modules::fs::blocking(move || {
+                key_auth::Identity::load(
+                    &key_path,
+                    secret.as_ref().map(|secret| secret.as_str()),
+                    certificate_path.as_deref(),
+                )
+            })
+            .await?,
+        )
+    } else {
+        None
+    };
     let endpoint = format!("[{host}]:{}", login.port);
     let path = host_file(&app)?;
     let read_path = path.clone();
@@ -276,32 +307,8 @@ pub async fn ssh_connect(
             return Err(error);
         }
     };
-    let auth = if login.auth == "key" {
-        let key_path = login
-            .key_path
-            .filter(|s| !s.is_empty())
-            .ok_or("Choose a private key file")?;
-        let secret = login.secret;
-        let key = crate::modules::fs::blocking(move || {
-            let path = files::local_path(&key_path)?;
-            let metadata = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-            if !metadata.is_file() || metadata.len() > 1024 * 1024 {
-                return Err("Invalid private key file".into());
-            }
-            russh::keys::load_secret_key(path, secret.as_deref().filter(|s| !s.is_empty()))
-                .map_err(|_| "Cannot read private key; check its format and passphrase".into())
-        })
-        .await?;
-        // RustCrypto RSA private-key operations still have an unresolved timing advisory.
-        if matches!(key.algorithm(), russh::keys::Algorithm::Rsa { .. }) {
-            return Err("RSA private-key login is not supported; use an Ed25519 or ECDSA key, or password login".into());
-        }
-        let hash = deadline(handle.best_supported_rsa_hash()).await?.flatten();
-        deadline(handle.authenticate_publickey(
-            login.username,
-            PrivateKeyWithHashAlg::new(Arc::new(key), hash),
-        ))
-        .await?
+    let auth = if let Some(identity) = identity {
+        identity.authenticate(&mut handle, login.username).await?
     } else {
         deadline(handle.authenticate_password(login.username, login.secret.unwrap_or_default()))
             .await?
@@ -314,7 +321,12 @@ pub async fn ssh_connect(
                 "",
             )
             .await;
-        return Err("SSH authentication failed; check username and password or key".into());
+        return Err(match login.auth.as_str() {
+            "certificate" => "SSH 证书认证失败，请核对用户名、证书身份和服务器信任的 CA",
+            "key" => "SSH 私钥认证失败，请核对用户名及服务器已授权的公钥",
+            _ => "SSH 密码认证失败，请核对用户名和密码",
+        }
+        .into());
     }
     if let Some(fingerprint) = login.accepted_fingerprint {
         let _guard = state.host_writes.lock().await;

@@ -47,6 +47,7 @@ use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
 mod auth;
+pub(crate) mod workspace;
 
 use crate::modules::pty;
 use crate::modules::pty::{PtyState, Session, SizeOwner, WebMsg};
@@ -805,14 +806,24 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
     // connection only mirrors the list, and compares a revision counter so an
     // untouched queue costs one atomic read per tick.
     let mut schedule_rev: u64 = u64::MAX;
-
-    // Push the session list so the page renders without a round trip.
+    let mut workspace_rev = 0;
+    let mut pending_workspace: Option<workspace::Pending> = None;
     send_sessions(&mut conn, &state);
 
     'connection: loop {
         if SHUTDOWN.load(Ordering::Acquire) || auth::session_token().as_deref() != Some(&token) {
             let _ = conn.send_frame(OP_CLOSE, &1008u16.to_be_bytes());
             break;
+        }
+        if workspace::push(&mut conn, &mut workspace_rev).is_err() {
+            break;
+        }
+        if let Some(pending) = &pending_workspace {
+            match pending.poll(&mut conn) {
+                Ok(true) => pending_workspace = None,
+                Ok(false) => {}
+                Err(()) => break,
+            }
         }
         // Drain pending output on every iteration, whether or not the client
         // has sent anything: a phone that only watches still receives live
@@ -1063,6 +1074,28 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
                         _ => Err("terminal attachment changed".to_string()),
                     };
                     let _ = send_text(&mut conn, &json!({ "type": "writeAck", "requestId": id, "accepted": result.is_ok(), "message": result.err() }).to_string());
+                } else if let Some(action) = parsed.get("workspaceAction") {
+                    if let Ok(req) = serde_json::from_value::<workspace::Request>(action.clone()) {
+                        let id = req.id().to_owned();
+                        if pending_workspace.is_some() {
+                            let _ = workspace::send_reply(
+                                &mut conn,
+                                &id,
+                                false,
+                                Some("上一项操作仍在进行"),
+                            );
+                        } else {
+                            match workspace::Pending::start(&app, req) {
+                                Ok(pending) => pending_workspace = Some(pending),
+                                Err(error) => {
+                                    let _ =
+                                        workspace::send_reply(&mut conn, &id, false, Some(error));
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = send_error(&mut conn, "invalid workspace action");
+                    }
                 } else if parsed.get("list").and_then(|v| v.as_bool()) == Some(true) {
                     send_sessions(&mut conn, &state);
                 } else if let Some(req) = parsed.get("scheduleAdd") {

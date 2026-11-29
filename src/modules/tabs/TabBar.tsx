@@ -33,6 +33,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -81,10 +82,37 @@ export function TabBar({
   compact,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const beforeDrop = useRef<Map<number, number> | null>(null);
   const spaces = useSpaces((state) => state.spaces);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [dropGap, setDropGap] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const leftById = beforeDrop.current;
+    beforeDrop.current = null;
+    if (
+      !leftById ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const previousIds = [...leftById.keys()];
+    const reordered = tabs
+      .filter((tab) => leftById.has(tab.id))
+      .some((tab, index) => tab.id !== previousIds[index]);
+    if (!reordered) return;
+    for (const item of scrollRef.current?.querySelectorAll<HTMLElement>(
+      "[data-tab-id]",
+    ) ?? []) {
+      const oldLeft = leftById.get(Number(item.dataset.tabId));
+      if (oldLeft === undefined) continue;
+      const distance = oldLeft - item.getBoundingClientRect().left;
+      if (Math.abs(distance) < 1) continue;
+      item.animate([{ translate: `${distance}px 0` }, { translate: "0 0" }], {
+        duration: 160,
+        easing: "ease-out",
+      });
+    }
+  }, [tabs]);
   const drag = useRef<{
     pointerId: number;
     startX: number;
@@ -255,23 +283,27 @@ export function TabBar({
 
   return (
     <div
-      ref={scrollRef}
-      onDragStartCapture={(event) => event.preventDefault()}
-      onClickCapture={(event) => {
-        if (!suppressClick.current || event.detail === 0) return;
-        suppressClick.current = false;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
+      className="flex h-full min-w-0 flex-1 items-center gap-0.5"
       data-tauri-drag-region
-      className="min-w-0 shrink overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      <div className="flex w-max items-center gap-0.5">
+      <div
+        ref={scrollRef}
+        onDragStartCapture={(event) => event.preventDefault()}
+        onClickCapture={(event) => {
+          if (!suppressClick.current || event.detail === 0) return;
+          suppressClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        data-tauri-drag-region
+        className="min-w-0 w-max shrink overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         <Tabs
+          className="min-w-0"
           value={String(activeId)}
           onValueChange={(v) => onSelect(Number(v))}
         >
-          <TabsList className="relative h-7 w-max gap-1 bg-transparent p-0">
+          <TabsList className="relative h-7 w-full min-w-0 justify-start gap-1 bg-transparent p-0">
             {tabs.map((t, i) => {
               // A file tab highlights its owning command line; a terminal tab
               // highlights itself.
@@ -282,7 +314,6 @@ export function TabBar({
                   t.id === activeOwnerTabId);
               const isNew = !firstRender && !seen.has(t.id);
               const label = labelFor(t);
-              const projectBadge = splitProjectBadge(label);
               const groupName =
                 spaces.find((space) => space.id === t.spaceId)?.name ?? null;
               const projectTitle = `${label}${groupName ? ` (${groupName})` : ""}${t.private ? " (private)" : ""}`;
@@ -308,7 +339,7 @@ export function TabBar({
                       )}
                     >
                       <span className="inline-flex h-4 min-w-5 shrink-0 items-center justify-center rounded bg-foreground/10 px-1 text-[10px] font-medium">
-                        {projectBadge.icon}
+                        {splitProjectBadge(label).icon}
                       </span>
                       <TabRenameInput
                         initial={label}
@@ -390,6 +421,29 @@ export function TabBar({
                     if (!st || st.pointerId !== e.pointerId) return;
                     const gap = gapAtPoint(e.clientX, e.clientY, st.fromId);
                     if (st.active && gap !== null) {
+                      const group = headerGroupBounds(tabs, st.fromId);
+                      const index = tabs.findIndex(
+                        (tab) => tab.id === st.fromId,
+                      );
+                      if (group && gap !== index && gap !== index + 1) {
+                        const ids = new Set(
+                          tabs
+                            .slice(group.start, group.end)
+                            .map((tab) => tab.id),
+                        );
+                        const positions = new Map<number, number>();
+                        for (const item of scrollRef.current?.querySelectorAll<HTMLElement>(
+                          "[data-tab-id]",
+                        ) ?? []) {
+                          const id = Number(item.dataset.tabId);
+                          if (ids.has(id))
+                            positions.set(
+                              id,
+                              item.getBoundingClientRect().left,
+                            );
+                        }
+                        beforeDrop.current = positions;
+                      }
                       onReorder?.(st.fromId, gap);
                     } else if (!st.active) {
                       onSelect(t.id);
@@ -420,38 +474,26 @@ export function TabBar({
                     }
                   }}
                   className={cn(
-                    "group relative z-[1] h-7 flex-none shrink-0 cursor-default rounded-md text-xs terax-project-tab min-w-7 justify-center gap-0",
+                    "group relative z-[1] h-7 min-w-9 cursor-default justify-center gap-0 rounded-md text-xs terax-project-tab",
                     isNew && "terax-tab-in",
                     isActive
                       ? cn(
                           "bg-foreground/[0.10] text-foreground shadow-sm ring-1 ring-inset ring-foreground/[0.12] data-active:bg-foreground/[0.10] dark:text-foreground dark:data-active:bg-foreground/[0.10]",
+                          "flex-none",
                           compact ? "ps-2! pe-1!" : "ps-2.5! pe-1.5!",
                         )
-                      : "bg-foreground/[0.05] px-1.5! text-muted-foreground ring-1 ring-inset ring-foreground/[0.05] hover:bg-foreground/[0.09] hover:text-foreground/90 data-active:bg-foreground/[0.05] dark:text-muted-foreground dark:data-active:bg-foreground/[0.05]",
+                      : "flex-initial bg-foreground/[0.05] px-1.5! text-muted-foreground ring-1 ring-inset ring-foreground/[0.05] hover:bg-foreground/[0.09] hover:text-foreground/90 data-active:bg-foreground/[0.05] dark:text-muted-foreground dark:data-active:bg-foreground/[0.05]",
                     draggingId === t.id && "opacity-50",
                     onReorder && "touch-none",
                   )}
                 >
                   <span
                     className={cn(
-                      "flex min-w-0 items-center",
-                      compact ? "max-w-48" : "max-w-72",
+                      "min-w-0 whitespace-pre font-medium",
+                      isActive ? "flex-none" : "truncate",
                     )}
                   >
-                    <span className="shrink-0 font-medium">
-                      {projectBadge.icon}
-                    </span>
-                    {projectBadge.rest ? (
-                      <span
-                        className="terax-project-rest"
-                        data-expanded={isActive ? "true" : "false"}
-                        aria-hidden={!isActive}
-                      >
-                        <span className="terax-project-rest-inner font-medium">
-                          {projectBadge.rest}
-                        </span>
-                      </span>
-                    ) : null}
+                    {label}
                   </span>
                   <span
                     className={cn(
@@ -548,6 +590,8 @@ export function TabBar({
             })}
           </TabsList>
         </Tabs>
+      </div>
+      <div className="shrink-0">
         <NewTabMenu
           onNew={onNew}
           onNewBlock={onNewBlock}
@@ -563,10 +607,7 @@ export function TabBar({
 
 function GroupSeparator() {
   return (
-    <span
-      aria-hidden
-      className="mx-0.5 h-4 w-px shrink-0 bg-foreground/25"
-    />
+    <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-foreground/25" />
   );
 }
 

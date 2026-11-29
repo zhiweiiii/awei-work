@@ -5,6 +5,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { errorToast } from "@/lib/errorToast";
+import { registerWebUsageRefresh } from "@/modules/statusbar/lib/webUsage";
+import { QUOTA_GLYPHS, type QuotaHint } from "@/web/workspaceProtocol";
 import { Refresh01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { invoke } from "@tauri-apps/api/core";
@@ -57,7 +59,6 @@ type AgyUsage = {
   error: string | null;
 };
 
-type QuotaHint = { percent: number | null; reset: string | null };
 type UsageSummary = {
   letter: "C" | "O" | "A";
   agent: string;
@@ -73,12 +74,6 @@ const EMPTY_AGY_GROUPS: AgyQuotaGroup[] = [
   { name: "Gemini Models", fiveHour: null, week: null },
   { name: "Claude and GPT models", fiveHour: null, week: null },
 ];
-const QUOTA_GLYPHS = {
-  C: "M71 19a25 25 0 1 0 0 38",
-  O: "M48 13a25 25 0 1 1 0 50a25 25 0 1 1 0-50",
-  A: "M23 63 48 13 73 63M32 46h32",
-} as const;
-
 const WARN_AT = 75;
 const DANGER_AT = 90;
 const REFRESH_INTERVAL = 5 * 60 * 1000;
@@ -388,6 +383,17 @@ export function ClaudeUsageButton() {
       error: agyUsage?.error ?? null,
     })),
   ];
+
+  const mobileUsage = JSON.stringify(
+    summaries.map(({ error, ...summary }) => ({ ...summary, failed: !!error })),
+  );
+  useEffect(() => {
+    void invoke("web_sync_usage", {
+      usage: JSON.parse(mobileUsage),
+      busy,
+    }).catch((error) => console.warn("web usage sync failed", error));
+  }, [mobileUsage, busy]);
+  useEffect(() => registerWebUsageRefresh(() => load(true)), [load]);
 
   return (
     <Popover

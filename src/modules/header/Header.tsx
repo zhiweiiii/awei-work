@@ -73,7 +73,6 @@ export function Header({
           onRename={onRename}
           onReorder={onReorder}
         />
-        <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
       </div>
 
       {headerRight ? (

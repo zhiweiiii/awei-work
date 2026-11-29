@@ -18,15 +18,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { errorToast } from "@/lib/errorToast";
+import { leafGatewayRoutes, liveLeafIds } from "@/modules/terminal";
 import {
-  leafCwd,
-  leafGatewayRoutes,
-  leafHasForegroundProcess,
-  liveLeafIds,
-  respawnSession,
-} from "@/modules/terminal";
+  applyGatewayRoute,
+  GatewayProbeError,
+  type GatewayTestResult as TestResult,
+  restartIdleLeaves,
+} from "@/modules/terminal/lib/applyGatewayRoute";
 import {
-  GATEWAY_GLOBAL_KEYS,
   type GatewayAgent,
   type GatewayRoutes,
   globalGatewayRoute,
@@ -34,7 +33,6 @@ import {
   supportsGatewayAgent,
   syncGatewayConfig,
 } from "@/modules/terminal/lib/gatewayRoutes";
-import { leafIds } from "@/modules/terminal/lib/panes";
 import type { TerminalTab } from "@/modules/tabs";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
@@ -42,11 +40,9 @@ import {
   type ClaudeAuthStyle,
   type ClaudeGatewayConfig,
   type ClaudeProvider,
-  DEFAULT_PREFERENCES,
   EMPTY_MODEL_ROUTES,
-  setClaudeGateway,
+  updateClaudeGateway,
 } from "@/modules/settings/store";
-import { normalizePreference } from "@/modules/settings/validation";
 import {
   Add01Icon,
   Copy01Icon,
@@ -66,14 +62,6 @@ type GatewayStatus = {
   token: string;
   activeRequests: number;
   current: string | null;
-};
-
-type TestResult = {
-  ok: boolean;
-  latencyMs: number;
-  httpStatus: number | null;
-  model: string | null;
-  message: string;
 };
 
 type Draft = {
@@ -156,18 +144,6 @@ const FORMATS = {
   gemini: "Gemini",
 } as const;
 
-async function restartIdleLeaves(leaves: number[]): Promise<number> {
-  let pending = 0;
-  for (const id of leaves) {
-    if (await leafHasForegroundProcess(id)) {
-      pending += 1;
-    } else if (!(await respawnSession(id, leafCwd(id) ?? undefined))) {
-      pending += 1;
-    }
-  }
-  return pending;
-}
-
 export function ModelGatewayButton(props: Props) {
   return (
     <ScopedModelGatewayButton key={props.project?.id ?? "none"} {...props} />
@@ -176,6 +152,8 @@ export function ModelGatewayButton(props: Props) {
 
 function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
   const config = usePreferencesStore((s) => s.claudeGateway);
+  const projectRef = useRef(project);
+  projectRef.current = project;
   const [agent, setAgent] = useState<GatewayAgent>("claude");
   const [scope, setScope] = useState<"project" | "global">(
     project ? "project" : "global",
@@ -245,14 +223,14 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
     }
   };
 
-  const persist = async (next: ClaudeGatewayConfig): Promise<boolean> => {
+  const persist = async (
+    update: (current: ClaudeGatewayConfig) => ClaudeGatewayConfig,
+  ): Promise<boolean> => {
     try {
-      const normalized = normalizePreference(
-        "claudeGateway",
-        next,
-        DEFAULT_PREFERENCES,
-      ) as ClaudeGatewayConfig;
-      await setClaudeGateway(normalized);
+      const normalized = await updateClaudeGateway(
+        usePreferencesStore.getState().claudeGateway,
+        update,
+      );
       usePreferencesStore.setState({ claudeGateway: normalized });
       await syncGatewayConfig(normalized);
       return true;
@@ -269,48 +247,15 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
     if (scope === "project" && !project) return;
     if (!startOperation()) return;
     try {
-      if (provider) {
-        const probe = await invoke<TestResult>("gateway_test_provider", {
-          provider,
-        });
-        if (!mountedRef.current) return;
-        if (!probe.ok) {
-          setTest(probe);
-          errorToast(`${provider.name} 接口不可用`, probe.message);
-          return;
-        }
-      }
-      const latest = usePreferencesStore.getState().claudeGateway;
-      if (
-        provider &&
-        !latest.providers.some(
-          (item) => JSON.stringify(item) === JSON.stringify(provider),
-        )
-      ) {
-        toast.error("供应商配置已变化，请重新选择");
-        return;
-      }
-
-      let leaves: number[];
-      if (scope === "global") {
-        const key = GATEWAY_GLOBAL_KEYS[agent];
-        const next = { ...latest, [key]: provider?.id ?? null };
-        if (!(await persist(next))) return;
-        leaves = liveLeafIds().filter(
-          (id) => leafGatewayRoutes(id)?.[agent] === undefined,
-        );
-      } else {
-        if (!project) return;
-        await syncGatewayConfig(latest);
-        if (!mountedRef.current) return;
-        const routes = { ...project.gatewayRoutes };
-        if (provider === undefined) delete routes[agent];
-        else routes[agent] = provider?.id ?? null;
-        if (!onChangeProjectRoutes(project.id, routes)) return;
-        leaves = leafIds(project.paneTree);
-      }
-
-      const pending = await restartIdleLeaves(leaves);
+      const pending = await applyGatewayRoute({
+        agent,
+        projectId: scope === "project" ? (project?.id ?? null) : null,
+        providerId: provider ? provider.id : provider,
+        readProject: (id) =>
+          projectRef.current?.id === id ? projectRef.current : undefined,
+        changeProject: onChangeProjectRoutes,
+        stillCurrent: () => mountedRef.current,
+      });
       if (!mountedRef.current) return;
       await refreshStatus();
       const description =
@@ -320,7 +265,10 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
         { description },
       );
     } catch (error) {
-      errorToast("更新模型代理失败", error);
+      if (mountedRef.current) {
+        if (error instanceof GatewayProbeError) setTest(error.result);
+        errorToast("更新模型代理失败", error);
+      }
     } finally {
       finishOperation();
     }
@@ -398,10 +346,18 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
         toast.error("供应商已删除，无法覆盖");
         return;
       }
-      const providers = draft.id
-        ? latest.providers.map((p) => (p.id === draft.id ? provider : p))
-        : [...latest.providers, provider];
-      if (!(await persist({ ...latest, providers }))) return;
+      if (
+        !(await persist((current) => {
+          if (draft.id && !current.providers.some((p) => p.id === draft.id)) {
+            throw new Error("供应商已删除，无法覆盖");
+          }
+          const providers = draft.id
+            ? current.providers.map((p) => (p.id === draft.id ? provider : p))
+            : [...current.providers, provider];
+          return { ...current, providers };
+        }))
+      )
+        return;
       if (mountedRef.current)
         setDraft((current) => (current === submittedDraft ? null : current));
       if (
@@ -428,10 +384,8 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
   const remove = async (provider: ClaudeProvider) => {
     if (!startOperation()) return;
     try {
-      const latest = usePreferencesStore.getState().claudeGateway;
-      const providers = latest.providers.filter((p) => p.id !== provider.id);
-      await persist({
-        providers,
+      await persist((latest) => ({
+        providers: latest.providers.filter((p) => p.id !== provider.id),
         current: latest.current === provider.id ? null : latest.current,
         // Deleting the global relay stops the global choice. Leaving the id
         // behind would keep the setting alive but unnamed, and every new shell
@@ -440,7 +394,7 @@ function ScopedModelGatewayButton({ project, onChangeProjectRoutes }: Props) {
         codexGlobal:
           latest.codexGlobal === provider.id ? null : latest.codexGlobal,
         agyGlobal: latest.agyGlobal === provider.id ? null : latest.agyGlobal,
-      });
+      }));
     } finally {
       finishOperation();
     }

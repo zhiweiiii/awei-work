@@ -120,8 +120,9 @@ function ProfileForm({ editing }: { editing: string }) {
       live.current = false;
     };
   }, [original?.id, original?.remember]);
-  const field = (key: keyof SshProfile, value: string | number | boolean) =>
+  const field = <K extends keyof SshProfile>(key: K, value: SshProfile[K]) =>
     setProfile((before) => ({ ...before, [key]: value }));
+  const usesKey = profile.auth !== "password";
   return (
     <form
       className="grid gap-3 text-xs"
@@ -137,12 +138,15 @@ function ProfileForm({ editing }: { editing: string }) {
           host: profile.host.trim(),
           username: profile.username.trim(),
           keyPath: profile.keyPath.trim(),
+          certificatePath: profile.certificatePath?.trim(),
         };
         void (async () => {
           if (/[\s/@\\]/.test(next.host))
             throw new Error("主机只填写 IP 或域名，不包含用户名、路径或空格");
-          if (next.auth === "key" && !next.keyPath)
+          if (next.auth !== "password" && !next.keyPath)
             throw new Error("请输入私钥文件的完整路径");
+          if (next.auth === "certificate" && !next.certificatePath)
+            throw new Error("请输入 OpenSSH 用户证书的完整路径");
           await saveLogin(next.id, next.remember ? secret : null, () =>
             updateSsh((config) => ({
               ...config,
@@ -225,29 +229,46 @@ function ProfileForm({ editing }: { editing: string }) {
           认证方式
           <select
             value={profile.auth}
+            disabled={!loaded || busy}
             onChange={(event) => {
-              field("auth", event.target.value);
-              setSecret("");
+              const method = event.target.value as SshProfile["auth"];
+              field("auth", method);
+              if ((method === "password") !== (profile.auth === "password"))
+                setSecret("");
             }}
           >
             <option value="password">密码</option>
-            <option value="key">私钥（ED25519 / ECDSA）</option>
+            <option value="key">私钥（ED25519 / ECDSA / RSA）</option>
+            <option value="certificate">OpenSSH 用户证书</option>
           </select>
         </label>
       </div>
-      {profile.auth === "key" && (
+      {usesKey && (
         <label className="ssh-field">
           私钥路径
           <input
             required
+            maxLength={8192}
             value={profile.keyPath}
             onChange={(event) => field("keyPath", event.target.value)}
             placeholder="C:\Users\用户名\.ssh\id_ed25519"
           />
         </label>
       )}
+      {profile.auth === "certificate" && (
+        <label className="ssh-field">
+          用户证书路径
+          <input
+            required
+            maxLength={8192}
+            value={profile.certificatePath ?? ""}
+            onChange={(event) => field("certificatePath", event.target.value)}
+            placeholder="C:\Users\用户名\.ssh\id_ed25519-cert.pub"
+          />
+        </label>
+      )}
       <label className="ssh-field">
-        {profile.auth === "key" ? "密钥口令（可留空）" : "密码"}
+        {usesKey ? "私钥口令（可留空）" : "密码"}
         <input
           type="password"
           autoComplete="off"
@@ -263,7 +284,7 @@ function ProfileForm({ editing }: { editing: string }) {
           checked={profile.remember}
           onChange={(event) => field("remember", event.target.checked)}
         />
-        记住{profile.auth === "key" ? "密钥口令" : "密码"}
+        记住{usesKey ? "私钥口令" : "密码"}
       </label>
       {error && (
         <p role="alert" className="break-words text-destructive">

@@ -4,8 +4,9 @@ export type SshProfile = EntryBase & {
   host: string;
   port: number;
   username: string;
-  auth: "password" | "key";
+  auth: "password" | "key" | "certificate";
   keyPath: string;
+  certificatePath?: string;
   remember: boolean;
 };
 export type WebStep = {
@@ -130,8 +131,12 @@ export function validEntry(value: unknown): value is ConnectionProfile {
     Number.isInteger(profile.port) &&
     profile.port >= 1 &&
     profile.port <= 65535 &&
-    ["password", "key"].includes(profile.auth) &&
+    ["password", "key", "certificate"].includes(profile.auth) &&
     text(profile.keyPath, 8192, true) &&
+    (profile.auth === "certificate"
+      ? !!profile.keyPath.trim() && text(profile.certificatePath, 8192)
+      : profile.certificatePath === undefined ||
+        text(profile.certificatePath, 8192, true)) &&
     typeof profile.remember === "boolean"
   );
 }

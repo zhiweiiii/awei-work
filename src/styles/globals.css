@@ -323,7 +323,7 @@ html *::-webkit-scrollbar {
 @keyframes terax-panel-in {
   from {
     opacity: 0;
-    transform: translateX(-40px);
+    transform: translateX(-4px);
   }
   to {
     opacity: 1;
@@ -331,7 +331,27 @@ html *::-webkit-scrollbar {
   }
 }
 .terax-panel-in {
-  animation: terax-panel-in var(--dur-slow) var(--ease-premium);
+  animation: terax-panel-in var(--dur-fast) var(--ease-soft);
+}
+
+.terminal-focus-edge {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 24%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes terminal-focus-edge-in {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  .terminal-focus-edge::after {
+    position: absolute;
+    inset: 0;
+    border: 1px solid color-mix(in oklab, var(--color-primary) 70%, transparent);
+    border-radius: inherit;
+    content: "";
+    opacity: 0;
+    animation: terminal-focus-edge-in var(--dur-base) ease-out;
+  }
 }
 
 @keyframes terax-tab-in {
@@ -366,28 +386,6 @@ html *::-webkit-scrollbar {
   transition-property: background-color, color, box-shadow, padding, border-color;
   transition-duration: var(--dur-base);
   transition-timing-function: var(--ease-premium);
-}
-
-.terax-project-rest {
-  display: inline-grid;
-  grid-template-columns: 0fr;
-  opacity: 0;
-  transform: translateX(-4px) scaleX(0.92);
-  transform-origin: left center;
-  transition-property: grid-template-columns, opacity, transform;
-  transition-duration: var(--dur-base);
-  transition-timing-function: var(--ease-premium);
-}
-.terax-project-rest[data-expanded="true"] {
-  grid-template-columns: 1fr;
-  opacity: 1;
-  transform: translateX(0) scaleX(1);
-}
-.terax-project-rest-inner {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
 }
 
 .terax-project-close {

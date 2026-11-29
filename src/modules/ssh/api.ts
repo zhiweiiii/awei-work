@@ -31,6 +31,7 @@ export function connect(
       username: profile.username,
       auth: profile.auth,
       keyPath: profile.keyPath || null,
+      certificatePath: profile.certificatePath || null,
       secret,
       acceptedFingerprint: acceptedFingerprint ?? null,
     },

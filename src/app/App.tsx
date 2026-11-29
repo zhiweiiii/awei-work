@@ -130,6 +130,7 @@ import {
 import { WorkspaceSurface } from "./components/WorkspaceSurface";
 import { useAppCloseGuard } from "./hooks/useAppCloseGuard";
 import { useWebTerminalSync } from "./hooks/useWebTerminalSync";
+import { useWebWorkspace } from "./hooks/useWebWorkspace";
 import { useSsh } from "@/modules/ssh/store";
 import { lazy, Suspense } from "react";
 
@@ -1541,6 +1542,15 @@ export default function App() {
     },
     [activateProject, setActiveSpaceForNewTabs, focusMainView],
   );
+
+  useWebWorkspace({
+    tabs: allTerminalTabs,
+    tabsRef,
+    activeProjectId: currentOwnerTabId,
+    residentTabs: headerTabs,
+    moveProject: handleMoveProject,
+    changeProjectRoute: changeProjectGatewayRoutes,
+  });
 
   const handleParkProject = useCallback(
     (id: number) => {

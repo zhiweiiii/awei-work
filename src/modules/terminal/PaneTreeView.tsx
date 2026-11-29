@@ -23,6 +23,7 @@ type Props = {
   tabVisible: boolean;
   activeLeafId: number;
   blocks: boolean;
+  split?: boolean;
   gatewayRoutes?: GatewayRoutes;
   onFocusLeaf: (leafId: number) => void;
   getBundle: (leafId: number) => LeafBundle;
@@ -67,6 +68,12 @@ export function PaneTreeView(props: Props) {
           onExit={b.onExit}
         />
         <DropOverlay leafId={node.id} />
+        {props.split && focused && tabVisible && (
+          <div
+            aria-hidden="true"
+            className="terminal-focus-edge pointer-events-none absolute inset-0 z-[1] rounded-[1px]"
+          />
+        )}
       </section>
     );
   }
@@ -81,7 +88,7 @@ export function PaneTreeView(props: Props) {
           <Fragment key={slotId}>
             {i > 0 && <ResizableHandle />}
             <ResizablePanel id={`pane-slot-${slotId}`} minSize="10%">
-              <PaneTreeView {...props} node={child} />
+              <PaneTreeView {...props} node={child} split />
             </ResizablePanel>
           </Fragment>
         );

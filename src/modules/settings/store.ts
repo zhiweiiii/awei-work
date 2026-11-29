@@ -285,9 +285,12 @@ const PREFS_CHANGED_EVENT = "terax://prefs-changed";
 
 let preferenceMutation = Promise.resolve();
 
-function enqueuePreferenceMutation(work: () => Promise<void>): Promise<void> {
+function enqueuePreferenceMutation<T>(work: () => Promise<T>): Promise<T> {
   const operation = preferenceMutation.then(work);
-  preferenceMutation = operation.catch(() => {});
+  preferenceMutation = operation.then(
+    () => {},
+    () => {},
+  );
   return operation;
 }
 
@@ -684,10 +687,28 @@ function migrateAgentEnvPresets(
   ) as ClaudeGatewayConfig;
 }
 
-export async function setClaudeGateway(
-  value: ClaudeGatewayConfig,
-): Promise<void> {
-  await writePref(KEY_CLAUDE_GATEWAY, value);
+export function updateClaudeGateway(
+  fallback: ClaudeGatewayConfig,
+  update: (current: ClaudeGatewayConfig) => ClaudeGatewayConfig,
+): Promise<ClaudeGatewayConfig> {
+  return enqueuePreferenceMutation(async () => {
+    const stored = await store.get(KEY_CLAUDE_GATEWAY);
+    const current =
+      stored === undefined
+        ? fallback
+        : (normalizePreference(
+            KEY_CLAUDE_GATEWAY,
+            stored,
+            DEFAULT_PREFERENCES,
+          ) as ClaudeGatewayConfig);
+    const next = normalizePreference(
+      KEY_CLAUDE_GATEWAY,
+      update(current),
+      DEFAULT_PREFERENCES,
+    ) as ClaudeGatewayConfig;
+    await writeStoredPreference(KEY_CLAUDE_GATEWAY, next);
+    return next;
+  });
 }
 
 export async function setExplorerGitDecorations(value: boolean): Promise<void> {

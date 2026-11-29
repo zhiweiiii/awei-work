@@ -101,8 +101,9 @@ export function AuthDialog({
   };
   const submitRef = useRef(submit);
   submitRef.current = submit;
+  const usesKey = profile.auth !== "password";
   const canAutoConnect =
-    autoConnect && (profile.auth === "key" || (profile.remember && !!secret));
+    autoConnect && (usesKey || (profile.remember && !!secret));
   useEffect(() => {
     if (
       loaded &&
@@ -161,7 +162,7 @@ export function AuthDialog({
           ) : (
             <>
               <label className="ssh-field">
-                {profile.auth === "key" ? "密钥口令（可留空）" : "密码"}
+                {usesKey ? "私钥口令（可留空）" : "密码"}
                 <input
                   type="password"
                   autoComplete="off"
@@ -178,7 +179,7 @@ export function AuthDialog({
                   disabled={busy}
                   onChange={(event) => setRemember(event.target.checked)}
                 />
-                记住{profile.auth === "key" ? "密钥口令" : "密码"}
+                记住{usesKey ? "私钥口令" : "密码"}
               </label>
             </>
           )}

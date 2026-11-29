@@ -267,7 +267,7 @@ export default function SshWorkspace({
       {sidebarHost &&
         createPortal(
           <div
-            className="flex h-full min-h-0 flex-col text-xs"
+            className={`flex h-full min-h-0 flex-col text-xs ${visible ? "terax-panel-in" : ""}`}
             aria-hidden={!visible}
           >
             <div className="flex shrink-0 p-2">
@@ -337,6 +337,18 @@ export default function SshWorkspace({
                         const running = ["queued", "running"].includes(
                           special.tasks.get(entry.id)?.phase ?? "",
                         );
+                        const status =
+                          preparing?.entry.id === entry.id
+                            ? "准备前置任务"
+                            : auth?.profile.id === entry.id
+                              ? "连接中"
+                              : entry.kind === "code"
+                                ? running
+                                  ? "执行中"
+                                  : "代码"
+                                : linked
+                                  ? "已连接"
+                                  : "";
                         return (
                           <ConnectionContextMenu
                             key={entry.id}
@@ -374,17 +386,16 @@ export default function SshWorkspace({
                               <span className="min-w-0 flex-1 truncate">
                                 {entry.name}
                               </span>
-                              <span className="shrink-0 text-[10px] text-muted-foreground">
-                                {auth?.profile.id === entry.id ||
-                                preparing?.entry.id === entry.id
-                                  ? "连接中"
-                                  : entry.kind === "code"
-                                    ? running
-                                      ? "执行中"
-                                      : "代码"
-                                    : linked
-                                      ? "已连接"
-                                      : ""}
+                              <span
+                                aria-live="polite"
+                                className="shrink-0 text-[10px] text-muted-foreground"
+                              >
+                                <span
+                                  key={status}
+                                  className={`inline-block motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150 ${status === "已连接" ? "text-emerald-700 dark:text-emerald-400" : ""}`}
+                                >
+                                  {status}
+                                </span>
                               </span>
                             </button>
                           </ConnectionContextMenu>

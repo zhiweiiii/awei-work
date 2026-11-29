@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { flashSurface } from "@/lib/flashSurface";
 import { pathBasename as basename, pathIdentity } from "@/lib/pathIdentity";
 import { toast } from "sonner";
 import type { GitStatusSnapshot, GitRepoHead } from "@/lib/native";
@@ -433,6 +434,23 @@ export const FileExplorer = memo(
       [entryIndexByPath, virtualizer],
     );
 
+    const locateFlash = useRef<{ root: string; path: string } | null>(null);
+    const revealWithFeedback = useCallback(
+      (path: string) => {
+        if (!rootPath) return;
+        locateFlash.current = { root: rootPath, path };
+        scrollEntryIntoView(path);
+        const row = scrollRef.current?.querySelector<HTMLElement>(
+          `[data-fs-path="${CSS.escape(path)}"]`,
+        );
+        if (row) {
+          locateFlash.current = null;
+          flashSurface(row);
+        }
+      },
+      [rootPath, scrollEntryIntoView],
+    );
+
     const locateActiveFile = useCallback(() => {
       if (!rootPath || !activeFilePath) return;
       setView("files");
@@ -452,8 +470,8 @@ export const FileExplorer = memo(
       // would otherwise skip it as "already synced").
       lastSyncedActivePathRef.current = null;
       setSelectedPath(target);
-      requestAnimationFrame(() => scrollEntryIntoView(target));
-    }, [rootPath, activeFilePath, tree, scrollEntryIntoView, setView]);
+      requestAnimationFrame(() => revealWithFeedback(target));
+    }, [rootPath, activeFilePath, tree, revealWithFeedback, setView]);
 
     useEffect(() => {
       const pending = revealDirectoryRef.current;
@@ -465,8 +483,8 @@ export const FileExplorer = memo(
       if (view !== "files" || !entryIndexByPath.has(pending.path)) return;
       revealDirectoryRef.current = null;
       setSelectedPath(pending.path);
-      requestAnimationFrame(() => scrollEntryIntoView(pending.path));
-    }, [rootPath, view, entryIndexByPath, scrollEntryIntoView]);
+      requestAnimationFrame(() => revealWithFeedback(pending.path));
+    }, [rootPath, view, entryIndexByPath, revealWithFeedback]);
 
     const lastSyncedActivePathRef = useRef<string | null>(null);
     useEffect(() => {
@@ -953,6 +971,22 @@ export const FileExplorer = memo(
                       return (
                         <div
                           key={virtualRow.key}
+                          ref={(node) => {
+                            const pulse = locateFlash.current;
+                            if (
+                              node &&
+                              row.kind === "entry" &&
+                              pulse?.root === rootPath &&
+                              pulse.path === row.path
+                            ) {
+                              locateFlash.current = null;
+                              flashSurface(
+                                node.querySelector<HTMLElement>(
+                                  "[data-fs-path]",
+                                ),
+                              );
+                            }
+                          }}
                           data-virtual-row-index={virtualRow.index}
                           style={{
                             position: "absolute",
