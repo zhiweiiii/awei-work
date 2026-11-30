@@ -490,7 +490,7 @@ export function TabBar({
                   <span
                     className={cn(
                       "min-w-0 whitespace-pre font-medium",
-                      isActive ? "flex-none" : "truncate",
+                      isActive ? "flex-none" : "overflow-hidden text-clip",
                     )}
                   >
                     {label}

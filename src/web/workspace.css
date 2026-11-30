@@ -98,7 +98,7 @@
   min-height: 34px;
   padding: 0 8px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   font-size: 12px;
 }
