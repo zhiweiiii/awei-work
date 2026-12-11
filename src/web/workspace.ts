@@ -177,6 +177,7 @@ export class MobileWorkspace {
       "workspace-tool",
     );
     this.usageButton.setAttribute("aria-label", "模型用量");
+    this.usageButton.hidden = true;
     this.gatewayButton = button(
       "网关",
       () => this.open("gateway"),
@@ -319,11 +320,12 @@ export class MobileWorkspace {
 
   private updateUsageButton() {
     const usage = this.data.usage;
+    this.usageButton.hidden = usage.length === 0;
     this.usageButton.replaceChildren(
-      ...(usage.length
-        ? usage.map((card) => quotaGlyph(card, true))
-        : ["用量"]),
+      ...usage.map((card) => quotaGlyph(card, true)),
     );
+    if (this.usageButton.hidden && this.panel === "usage" && this.dialog.open)
+      this.dialog.close();
   }
 
   private renderPanel() {
@@ -361,8 +363,6 @@ export class MobileWorkspace {
       grid.append(element);
     }
     this.body.replaceChildren(controls, grid);
-    if (!grid.childElementCount)
-      grid.append(html("p", "workspace-hint", "等待桌面用量数据"));
   }
 
   private renderProjects() {

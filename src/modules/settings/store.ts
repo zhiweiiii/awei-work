@@ -1,4 +1,5 @@
 import type { GitCommitMessageModel } from "@/lib/gitCommitMessageModel";
+import type { ConversationAgent } from "@/modules/settings/agentVisibility";
 import {
   type EDITOR_THEMES,
   isEditorThemeId,
@@ -93,6 +94,7 @@ export type Preferences = {
   hideGitIgnored: boolean;
   /** Let a running agent have the shortcuts it needs (Ctrl+P, Ctrl+T, …). */
   agentKeyPassthrough: boolean;
+  hiddenAgents: ConversationAgent[];
   /** Whether the floating pet was on screen when the app last closed. */
   petOpen: boolean;
   /** Fold a run of directories that each hold only the next one. */
@@ -170,6 +172,7 @@ const KEY_EDITOR_WORD_WRAP = "editorWordWrap";
 const KEY_SHOW_HIDDEN = "showHidden";
 const KEY_HIDE_GIT_IGNORED = "hideGitIgnored";
 const KEY_AGENT_KEY_PASSTHROUGH = "agentKeyPassthrough";
+const KEY_HIDDEN_AGENTS = "hiddenAgents";
 const KEY_PET_OPEN = "petOpen";
 const KEY_COMPACT_FOLDERS = "compactFolders";
 const KEY_CLAUDE_GATEWAY = "claudeGateway";
@@ -240,6 +243,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHidden: false,
   hideGitIgnored: false,
   agentKeyPassthrough: true,
+  hiddenAgents: [],
   petOpen: false,
   compactFolders: true,
   claudeGateway: {
@@ -364,6 +368,9 @@ export async function loadPreferences(): Promise<Preferences> {
     agentKeyPassthrough:
       get<boolean>(KEY_AGENT_KEY_PASSTHROUGH) ??
       DEFAULT_PREFERENCES.agentKeyPassthrough,
+    hiddenAgents:
+      get<ConversationAgent[]>(KEY_HIDDEN_AGENTS) ??
+      DEFAULT_PREFERENCES.hiddenAgents,
     petOpen: get<boolean>(KEY_PET_OPEN) ?? DEFAULT_PREFERENCES.petOpen,
     compactFolders:
       get<boolean>(KEY_COMPACT_FOLDERS) ?? DEFAULT_PREFERENCES.compactFolders,
@@ -451,6 +458,23 @@ export function setLspActivation(
   value: LspActivation | null,
 ): Promise<void> {
   return enqueuePreferenceMutation(() => updateLspActivation(id, value));
+}
+
+export function setAgentVisible(
+  agent: ConversationAgent,
+  visible: boolean,
+): Promise<void> {
+  return enqueuePreferenceMutation(async () => {
+    const current = normalizePreference(
+      KEY_HIDDEN_AGENTS,
+      await store.get(KEY_HIDDEN_AGENTS),
+      DEFAULT_PREFERENCES,
+    ) as ConversationAgent[];
+    const next = visible
+      ? current.filter((entry) => entry !== agent)
+      : [...current, agent];
+    await writeStoredPreference(KEY_HIDDEN_AGENTS, next);
+  });
 }
 
 async function updateLspActivation(
@@ -884,6 +908,7 @@ export async function onPreferencesChange(
     [KEY_SHOW_HIDDEN]: "showHidden",
     [KEY_HIDE_GIT_IGNORED]: "hideGitIgnored",
     [KEY_AGENT_KEY_PASSTHROUGH]: "agentKeyPassthrough",
+    [KEY_HIDDEN_AGENTS]: "hiddenAgents",
     [KEY_PET_OPEN]: "petOpen",
     [KEY_COMPACT_FOLDERS]: "compactFolders",
     [KEY_CLAUDE_GATEWAY]: "claudeGateway",

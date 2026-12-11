@@ -22,10 +22,15 @@ import {
   isGitCommitMessageModel,
 } from "@/lib/gitCommitMessageModel";
 import { cn } from "@/lib/utils";
+import {
+  CONVERSATION_AGENT_LABELS,
+  CONVERSATION_AGENTS,
+} from "@/modules/settings/agentVisibility";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import type { ThemePref } from "@/modules/settings/store";
 import {
   setAgentKeyPassthrough,
+  setAgentVisible,
   setAutostart,
   setExplorerGitDecorations,
   setGitCommitMessageModel,
@@ -104,6 +109,8 @@ export function GeneralSection() {
     gitCommitMessageModel.startsWith("gateway-model:") &&
     !gatewayModels.some((option) => option.value === gitCommitMessageModel);
   const agentKeyPassthrough = usePreferencesStore((s) => s.agentKeyPassthrough);
+  const hiddenAgents = usePreferencesStore((s) => s.hiddenAgents);
+  const preferencesReady = usePreferencesStore((s) => s.hydrated);
   const terminalWebglEnabled = usePreferencesStore(
     (s) => s.terminalWebglEnabled,
   );
@@ -242,6 +249,25 @@ export function GeneralSection() {
             onCheckedChange={(v) => savePreference(setAgentKeyPassthrough(v))}
           />
         </SettingRow>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label>Agent 显示</Label>
+        <p className="text-[11px] text-muted-foreground">
+          关闭后隐藏用量和新对话入口，仍可查看和恢复历史对话。
+        </p>
+        {CONVERSATION_AGENTS.map((agent) => (
+          <SettingRow key={agent} title={CONVERSATION_AGENT_LABELS[agent]}>
+            <Switch
+              checked={!hiddenAgents.includes(agent)}
+              disabled={!preferencesReady}
+              aria-label={`显示 ${CONVERSATION_AGENT_LABELS[agent]}`}
+              onCheckedChange={(visible) =>
+                savePreference(setAgentVisible(agent, visible))
+              }
+            />
+          </SettingRow>
+        ))}
       </div>
 
       <div className="flex flex-col gap-2">

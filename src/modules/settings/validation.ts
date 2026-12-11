@@ -1,4 +1,5 @@
 import { isGitCommitMessageModel } from "@/lib/gitCommitMessageModel";
+import { CONVERSATION_AGENTS } from "@/modules/settings/agentVisibility";
 import type { EditorThemeId, Preferences } from "@/modules/settings/store";
 
 export const EDITOR_THEMES = [
@@ -73,6 +74,10 @@ export function normalizePreference(
     return Math.min(max, Math.max(min, integer ? Math.round(value) : value));
   };
   switch (key) {
+    case "hiddenAgents":
+      return Array.isArray(value)
+        ? CONVERSATION_AGENTS.filter((agent) => value.includes(agent))
+        : fallback;
     case "gitCommitMessageModel":
       if (value === "claude-default") return "claude-fast";
       if (value === "agy-default") return "agy-fast";

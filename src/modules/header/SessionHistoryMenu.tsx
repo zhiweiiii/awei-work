@@ -9,6 +9,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { errorToast } from "@/lib/errorToast";
 import {
+  CONVERSATION_AGENT_LABELS,
+  CONVERSATION_AGENTS,
+  type ConversationAgent,
+} from "@/modules/settings/agentVisibility";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import {
   currentWorkspaceScopeKey,
   LOCAL_WORKSPACE,
   workspaceScopeKey,
@@ -20,17 +26,10 @@ import { useEffect, useState } from "react";
 
 type Session = {
   /** `dsh` sessions have no terminal resume: they open in the dsh web page. */
-  agent: "claude" | "codex" | "agy" | "dsh";
+  agent: ConversationAgent;
   id: string;
   title: string;
   updatedAt: number;
-};
-
-const AGENT_LABEL: Record<Session["agent"], string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity CLI",
-  dsh: "dsh",
 };
 
 const AGENT_DOT: Record<Session["agent"], string> = {
@@ -82,6 +81,17 @@ type Props = {
  * nothing.
  */
 export function SessionHistoryMenu({ cwd, onRun, onRunAgy, onOpenDsh }: Props) {
+  const hiddenAgents = usePreferencesStore((s) => s.hiddenAgents);
+  const preferencesReady = usePreferencesStore((s) => s.hydrated);
+  const newConversationAgents = preferencesReady
+    ? CONVERSATION_AGENTS.filter((agent) => !hiddenAgents.includes(agent))
+    : [];
+  const launch = {
+    claude: onRun && (() => onRun("claude")),
+    codex: onRun && (() => onRun("codex")),
+    agy: onRunAgy,
+    dsh: onOpenDsh,
+  };
   const workspace = LOCAL_WORKSPACE;
   const scopeKey = workspaceScopeKey(workspace);
   const [open, setOpen] = useState(false);
@@ -170,30 +180,29 @@ export function SessionHistoryMenu({ cwd, onRun, onRunAgy, onOpenDsh }: Props) {
         align="end"
         className="max-h-[70vh] w-80 overflow-y-auto"
       >
-        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-          新对话
-        </DropdownMenuLabel>
-        <DropdownMenuItem disabled={!onRun} onSelect={() => onRun?.("claude")}>
-          <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={1.75} />
-          新对话 Claude Code
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!onRun} onSelect={() => onRun?.("codex")}>
-          <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={1.75} />
-          新对话 Codex
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!onRunAgy} onSelect={() => onRunAgy?.()}>
-          <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={1.75} />
-          新对话 Antigravity CLI
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={!onOpenDsh}
-          onSelect={() => onOpenDsh?.()}
-          title="在 dsh 的网页界面里开始，需要时自动启动 dsh web"
-        >
-          <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={1.75} />
-          新对话 dsh
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {newConversationAgents.length > 0 && (
+          <>
+            <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+              新对话
+            </DropdownMenuLabel>
+            {newConversationAgents.map((agent) => (
+              <DropdownMenuItem
+                key={agent}
+                disabled={!launch[agent]}
+                onSelect={() => launch[agent]?.()}
+                title={
+                  agent === "dsh"
+                    ? "在 dsh 的网页界面里开始，需要时自动启动 dsh web"
+                    : undefined
+                }
+              >
+                <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={1.75} />
+                新对话 {CONVERSATION_AGENT_LABELS[agent]}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
           {cwd ? `${cwd} 的历史会话` : "没有命令行"}
         </DropdownMenuLabel>
@@ -239,7 +248,7 @@ export function SessionHistoryMenu({ cwd, onRun, onRunAgy, onOpenDsh }: Props) {
                 aria-hidden
                 className={`size-1.5 shrink-0 rounded-full ${AGENT_DOT[session.agent]}`}
               />
-              {AGENT_LABEL[session.agent]}
+              {CONVERSATION_AGENT_LABELS[session.agent]}
               <span className="ml-auto shrink-0">
                 {ageLabel(session.updatedAt)}
               </span>

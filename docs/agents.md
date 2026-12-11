@@ -4,6 +4,8 @@ awei-work 使用用户已安装并登录的 CLI，模型权限和费用由对应
 
 ## 会话历史与恢复
 
+在「设置 → 通用 → Agent 显示」可单独控制 Claude Code、Codex、Antigravity CLI 和 dsh 的新对话入口，默认全部显示。关闭已有用量的 Agent 时，桌面和手机同时隐藏其用量，并且后续刷新跳过其查询。历史列表、恢复入口及正在运行的会话照常使用。
+
 安装并登录 Antigravity CLI 后，可以从顶部「会话历史」新建 `agy` 对话，或从按最后活动时间排序的列表恢复指定会话。应用兼容 Windows 默认安装目录；PowerShell 和 Git Bash 识别 `agy` 运行与退出，并通过每个终端的 CLI 日志绑定实际会话 UUID。应用只读 Antigravity 的会话索引，核对工作区后按 `agy --conversation <UUID>` 恢复。已绑定的 Anti 会话也参与按最近用户消息时间排序和重启恢复。
 
 顶部菜单提供新对话 Claude Code/Codex/dsh，并把当前项目目录的历史合并，按最后活动时间排序。点 Claude/Codex 记录通过正常提交入口执行 `claude --resume <UUID>` 或 `codex resume <UUID>`，不是只把文字插入输入栏。dsh 没有终端界面，菜单里的"新对话 dsh"和 dsh 记录都打开 dsh 的网页界面：dsh 已在跑就直接用，没跑就启动 `dsh web --no-open`（未全局安装时回退 `npx @deepseek-ai/dsh`），读完它打印的带令牌 URL 后开一个预览标签页。令牌只在那行输出里，所以打开的是那行 URL，不是裸端口。服务端由本进程持有，退出时连同子进程一起结束；端口已被占用时打开该端口首页而不是试图再绑一次。
@@ -64,7 +66,7 @@ Claude Code、Codex 和 Anti 先读缓存，再查询，面板关闭时也每 5 
 - Codex：隐藏窗口运行 `codex app-server --stdio`，优先直接启动 Windows 原生程序。initialize 后请求 `account/rateLimits/read`，不干预正在运行的 TUI，不读取或转发登录凭据。完成或超时即回收进程树。
 - Antigravity CLI：自动和手动刷新均以 `CREATE_NO_WINDOW` 直接运行 `agy --print /usage --output-format json`，关闭标准输入，通过管道读取 JSON。仅在该查询进程设 `AGY_CLI_DISABLE_AUTO_UPDATE=true`，避免刷新启动 CLI 更新器。只接受 `usage` 命令的零轮对话结果。查询完成或超时后回收进程树。
 
-底栏用无框 SVG 字母 `C`、`O`、`A`、`A` 分别显示 Claude Code、Codex 以及 Anti 的 Gemini、Claude / GPT 两个额度组。`C` 上下分区，`O` 和 `A` 左右分区，第一格为 5 小时用量，第二格为周用量。Anti 两组共用一次查询，各自显示额度和重置时间。填充比例为已用比例，百分比 <75 绿、75–89 橙、≥90 红。悬停、键盘聚焦和点击使用同一个面板，点击可固定。详情中百分比与重置时间并排/同组展示在字母外侧，5 小时显示 `HH:mm`，周用量显示 `dd号HH:mm`。面板右下可手动刷新。开启减少动态效果时直接显示已用比例。无法确认的数据用 `--` 表示，更新失败有红色描边提示。Codex 按实际窗口时长匹配，不误标其他窗口。
+底栏用无框 SVG 字母 `C`、`O`、`A` 分别显示 Claude Code、Codex 和 Anti Gemini 的额度。`C` 上下分区，`O` 和 `A` 左右分区，第一格为 5 小时用量，第二格为周用量。Anti 的详情展示 Gemini 额度和重置时间。填充比例为已用比例，百分比 <75 绿、75–89 橙、≥90 红。悬停、键盘聚焦和点击使用同一个面板，点击可固定。详情中百分比与重置时间并排/同组展示在字母外侧，5 小时显示 `HH:mm`，周用量显示 `dd号HH:mm`。面板右下可手动刷新。开启减少动态效果时直接显示已用比例。无法确认的数据用 `--` 表示，更新失败有红色描边提示。Codex 按实际窗口时长匹配，不误标其他窗口。
 
 ## 定时任务
 

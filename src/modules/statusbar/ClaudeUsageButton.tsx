@@ -5,6 +5,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { errorToast } from "@/lib/errorToast";
+import { usePreferencesStore } from "@/modules/settings/preferences";
 import { registerWebUsageRefresh } from "@/modules/statusbar/lib/webUsage";
 import { QUOTA_GLYPHS, type QuotaHint } from "@/web/workspaceProtocol";
 import { Refresh01Icon } from "@hugeicons/core-free-icons";
@@ -72,31 +73,28 @@ const QUOTA_WINDOWS = ["short", "week"] as const;
 const QUOTA_LABELS = { short: "5 小时", week: "本周" } as const;
 const EMPTY_AGY_GROUPS: AgyQuotaGroup[] = [
   { name: "Gemini Models", fiveHour: null, week: null },
-  { name: "Claude and GPT models", fiveHour: null, week: null },
 ];
 const WARN_AT = 75;
 const DANGER_AT = 90;
 const REFRESH_INTERVAL = 5 * 60 * 1000;
 
-let pendingUsage: ReturnType<typeof requestUsage> | null = null;
-
-function requestUsage(force: boolean) {
-  return Promise.allSettled([
-    Promise.resolve().then(() =>
-      invoke<ClaudeUsage>("claude_usage", { force }),
-    ),
-    Promise.resolve().then(() => invoke<CodexUsage>("codex_usage", { force })),
-    Promise.resolve().then(() => invoke<AgyUsage>("agy_usage", { force })),
-  ]);
+async function readAgentUsage<T>(
+  agent: "claude" | "codex" | "agy",
+  force?: boolean,
+): Promise<T | null> {
+  const { hydrated, hiddenAgents } = usePreferencesStore.getState();
+  if (!hydrated || hiddenAgents.includes(agent)) return null;
+  return force === undefined
+    ? invoke<T | null>(`${agent}_usage_cached`)
+    : invoke<T>(`${agent}_usage`, { force });
 }
 
-function readUsage(force: boolean) {
-  if (pendingUsage) return pendingUsage;
-  const request = requestUsage(force).finally(() => {
-    if (pendingUsage === request) pendingUsage = null;
-  });
-  pendingUsage = request;
-  return request;
+function readUsage(force?: boolean) {
+  return Promise.allSettled([
+    readAgentUsage<ClaudeUsage>("claude", force),
+    readAgentUsage<CodexUsage>("codex", force),
+    readAgentUsage<AgyUsage>("agy", force),
+  ]);
 }
 
 function toneOf(percent: number | null): string {
@@ -140,14 +138,9 @@ function agyResetSeconds(value: string | null | undefined): number | null {
 }
 
 function agyGroupLabel(name: string): string {
-  switch (name.toLowerCase()) {
-    case "gemini models":
-      return "Anti · Gemini";
-    case "claude and gpt models":
-      return "Anti · Claude / GPT";
-    default:
-      return `Anti · ${name}`;
-  }
+  return name.trim().toLowerCase() === "gemini models"
+    ? "Anti · Gemini"
+    : `Anti · ${name}`;
 }
 
 function agyQuotaHint(
@@ -218,6 +211,16 @@ function claudeResetHint(
 }
 
 export function ClaudeUsageButton() {
+  const showClaude = usePreferencesStore(
+    (s) => s.hydrated && !s.hiddenAgents.includes("claude"),
+  );
+  const showCodex = usePreferencesStore(
+    (s) => s.hydrated && !s.hiddenAgents.includes("codex"),
+  );
+  const showAgy = usePreferencesStore(
+    (s) => s.hydrated && !s.hiddenAgents.includes("agy"),
+  );
+  const hasVisibleUsage = showClaude || showCodex || showAgy;
   const [mode, setMode] = useState<PanelMode>(null);
   const previewTimer = useRef<number | undefined>(undefined);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -228,7 +231,7 @@ export function ClaudeUsageButton() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const revisionRef = useRef(0);
-  const mountedRef = useRef(true);
+  const mountedRef = useRef(false);
   const cancelPreviewTimer = useCallback(() => {
     window.clearTimeout(previewTimer.current);
   }, []);
@@ -252,7 +255,7 @@ export function ClaudeUsageButton() {
       const [claude, codex, agy] = await readUsage(force);
       if (!mountedRef.current || revision !== revisionRef.current) return;
       const fetchedAt = Math.floor(Date.now() / 1000);
-      const claudeResult: ClaudeUsage =
+      const claudeResult =
         claude.status === "fulfilled"
           ? claude.value
           : {
@@ -262,7 +265,7 @@ export function ClaudeUsageButton() {
               fetchedAt,
               error: String(claude.reason),
             };
-      const codexResult: CodexUsage =
+      const codexResult =
         codex.status === "fulfilled"
           ? codex.value
           : {
@@ -272,19 +275,26 @@ export function ClaudeUsageButton() {
               fetchedAt,
               error: String(codex.reason),
             };
-      setClaudeUsage((previous) => preserveOnError(previous, claudeResult));
-      setCodexUsage((previous) => preserveOnError(previous, codexResult));
       const agyResult =
         agy.status === "fulfilled"
           ? agy.value
           : { groups: [], fetchedAt, error: String(agy.reason) };
-      setAgyUsage((previous) => preserveOnError(previous, agyResult));
-      if (notify && claudeResult.error)
-        errorToast("读取 Claude Code 用量失败", claudeResult.error);
-      if (notify && codexResult.error)
-        errorToast("读取 Codex 用量失败", codexResult.error);
-      if (notify && agyResult.error)
-        errorToast("读取 Antigravity CLI 用量失败", agyResult.error);
+      const { hiddenAgents } = usePreferencesStore.getState();
+      if (claudeResult && !hiddenAgents.includes("claude")) {
+        setClaudeUsage((previous) => preserveOnError(previous, claudeResult));
+        if (notify && claudeResult.error)
+          errorToast("读取 Claude Code 用量失败", claudeResult.error);
+      }
+      if (codexResult && !hiddenAgents.includes("codex")) {
+        setCodexUsage((previous) => preserveOnError(previous, codexResult));
+        if (notify && codexResult.error)
+          errorToast("读取 Codex 用量失败", codexResult.error);
+      }
+      if (agyResult && !hiddenAgents.includes("agy")) {
+        setAgyUsage((previous) => preserveOnError(previous, agyResult));
+        if (notify && agyResult.error)
+          errorToast("读取 Antigravity CLI 用量失败", agyResult.error);
+      }
     } finally {
       if (mountedRef.current && revision === revisionRef.current) {
         busyRef.current = false;
@@ -294,17 +304,15 @@ export function ClaudeUsageButton() {
   }, []);
 
   useEffect(() => {
+    setBusy(false);
+    if (!showClaude && !showCodex && !showAgy) {
+      cancelPreviewTimer();
+      setMode(null);
+      return;
+    }
     mountedRef.current = true;
     const revision = revisionRef.current;
-    void Promise.allSettled([
-      Promise.resolve().then(() =>
-        invoke<ClaudeUsage | null>("claude_usage_cached"),
-      ),
-      Promise.resolve().then(() =>
-        invoke<CodexUsage | null>("codex_usage_cached"),
-      ),
-      Promise.resolve().then(() => invoke<AgyUsage | null>("agy_usage_cached")),
-    ]).then(([claude, codex, agy]) => {
+    void readUsage().then(([claude, codex, agy]) => {
       if (!mountedRef.current || revisionRef.current !== revision) return;
       if (claude.status === "fulfilled" && claude.value)
         setClaudeUsage(claude.value);
@@ -322,7 +330,7 @@ export function ClaudeUsageButton() {
       revisionRef.current++;
       busyRef.current = false;
     };
-  }, [load]);
+  }, [cancelPreviewTimer, load, showClaude, showCodex, showAgy]);
 
   const session = claudeUsage?.session ?? null;
   const claudeShortReset = claudeResetHint(
@@ -342,10 +350,10 @@ export function ClaudeUsageButton() {
   const codexWeek = [codexUsage?.primary, codexUsage?.secondary].find(
     (window) => window?.windowDurationMins === 10080,
   );
-  const agyGroups = agyUsage?.groups.length
-    ? agyUsage.groups
-    : EMPTY_AGY_GROUPS;
-  const summaries: UsageSummary[] = [
+  const agyGroups = agyUsage?.groups.filter(
+    (group) => group.name.trim().toLowerCase() !== "claude and gpt models",
+  );
+  const allSummaries: UsageSummary[] = [
     {
       letter: "C",
       agent: "Claude Code",
@@ -375,25 +383,36 @@ export function ClaudeUsageButton() {
       },
       error: codexUsage?.error ?? null,
     },
-    ...agyGroups.map<UsageSummary>((group) => ({
-      letter: "A",
-      agent: agyGroupLabel(group.name),
-      short: agyQuotaHint(group.fiveHour, false),
-      week: agyQuotaHint(group.week, true),
-      error: agyUsage?.error ?? null,
-    })),
+    ...(agyGroups?.length ? agyGroups : EMPTY_AGY_GROUPS).map<UsageSummary>(
+      (group) => ({
+        letter: "A",
+        agent: agyGroupLabel(group.name),
+        short: agyQuotaHint(group.fiveHour, false),
+        week: agyQuotaHint(group.week, true),
+        error: agyUsage?.error ?? null,
+      }),
+    ),
   ];
+  const visibleLetters = { C: showClaude, O: showCodex, A: showAgy };
+  const summaries = allSummaries.filter(({ letter }) => visibleLetters[letter]);
 
   const mobileUsage = JSON.stringify(
     summaries.map(({ error, ...summary }) => ({ ...summary, failed: !!error })),
   );
+  const mobileBusy = hasVisibleUsage && busy;
   useEffect(() => {
     void invoke("web_sync_usage", {
       usage: JSON.parse(mobileUsage),
-      busy,
+      busy: mobileBusy,
     }).catch((error) => console.warn("web usage sync failed", error));
-  }, [mobileUsage, busy]);
-  useEffect(() => registerWebUsageRefresh(() => load(true)), [load]);
+  }, [mobileUsage, mobileBusy]);
+  useEffect(
+    () =>
+      hasVisibleUsage ? registerWebUsageRefresh(() => load(true)) : undefined,
+    [hasVisibleUsage, load],
+  );
+
+  if (!hasVisibleUsage) return null;
 
   return (
     <Popover
@@ -411,7 +430,7 @@ export function ClaudeUsageButton() {
           variant="ghost"
           size="sm"
           className="h-7 gap-1 rounded-md px-0.5"
-          aria-label="Claude Code、Codex 与 Antigravity CLI 用量"
+          aria-label="模型用量"
           onPointerEnter={(event) => {
             if (event.pointerType !== "touch") schedulePreview("preview");
           }}
@@ -447,7 +466,8 @@ export function ClaudeUsageButton() {
         side="top"
         sideOffset={8}
         collisionPadding={8}
-        className="@container max-h-(--radix-popover-content-available-height) w-[52rem] max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto rounded-2xl border border-border/80 p-2 shadow-xl motion-reduce:animate-none! motion-reduce:transition-none"
+        className="@container max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto rounded-2xl border border-border/80 p-2 shadow-xl motion-reduce:animate-none! motion-reduce:transition-none"
+        style={{ width: `${Math.min(summaries.length, 4) * 13}rem` }}
         onPointerEnter={cancelPreviewTimer}
         onPointerLeave={(event) => {
           if (event.pointerType !== "touch") schedulePreview(null);
@@ -469,7 +489,7 @@ export function ClaudeUsageButton() {
           }
         }}
       >
-        <div className="grid grid-cols-2 gap-1.5 @min-[46rem]:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-1.5">
           {summaries.map((summary) => (
             <UsageCard key={summary.agent} summary={summary} />
           ))}
