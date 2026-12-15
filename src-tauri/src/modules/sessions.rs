@@ -28,6 +28,7 @@ struct Header {
     cwd: String,
     id: String,
     title: String,
+    derived_from_clear: Option<String>,
 }
 struct CachedHeader {
     length: u64,
@@ -186,11 +187,30 @@ fn parse_header(path: &Path, agent: &str) -> Option<Header> {
     };
     let mut title = None;
     let mut first_ask = None;
+    let mut derived_from_clear = None;
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         let payload = value.get("payload").unwrap_or(&value);
+        if agent == "claude"
+            && derived_from_clear.is_none()
+            && value.get("type").and_then(Value::as_str) == Some("derived-from")
+        {
+            derived_from_clear =
+                value
+                    .get("sessions")
+                    .and_then(Value::as_array)
+                    .and_then(|sessions| {
+                        sessions.iter().find_map(|entry| {
+                            (entry.get("via").and_then(Value::as_str) == Some("clear"))
+                                .then(|| entry.get("id").and_then(Value::as_str))
+                                .flatten()
+                                .filter(|id| valid_id(id))
+                                .map(str::to_owned)
+                        })
+                    });
+        }
         if cwd.is_none() {
             cwd = payload
                 .get("cwd")
@@ -243,6 +263,7 @@ fn parse_header(path: &Path, agent: &str) -> Option<Header> {
         title: title
             .or(first_ask)
             .unwrap_or_else(|| "(无标题会话)".to_string()),
+        derived_from_clear,
     })
 }
 fn session_header(path: &Path, agent: &str, metadata: &fs::Metadata) -> Option<Header> {
@@ -315,6 +336,59 @@ fn list_sessions(cwd: &str, agent: &'static str) -> Result<Vec<Session>, String>
         .take(MAX_PER_AGENT)
         .collect())
 }
+pub(crate) fn claude_clear_successor(
+    cwd: &str,
+    current_id: &str,
+    started_at: SystemTime,
+) -> Option<(String, PathBuf)> {
+    let min_time = started_at
+        .checked_sub(Duration::from_secs(2))
+        .unwrap_or(UNIX_EPOCH);
+    let mut candidates: Vec<(SystemTime, PathBuf, Header)> = Vec::new();
+    for path in session_paths(cwd, "claude").ok()? {
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        let created = metadata.created().ok();
+        let modified = metadata.modified().ok();
+        let timestamp = created.or(modified).unwrap_or(UNIX_EPOCH);
+        if created.is_none_or(|t| t < min_time) && modified.is_none_or(|t| t < min_time) {
+            continue;
+        }
+        let Some(header) = session_header(&path, "claude", &metadata) else {
+            continue;
+        };
+        if header.derived_from_clear.is_none()
+            || !crate::modules::transcript::same_dir(&header.cwd, cwd)
+        {
+            continue;
+        }
+        candidates.push((timestamp, path, header));
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut active_id = current_id.to_string();
+    let mut active_path: Option<PathBuf> = None;
+    for _ in 0..32 {
+        let mut next: Option<(SystemTime, String, PathBuf)> = None;
+        for (at, path, header) in &candidates {
+            if header.derived_from_clear.as_deref() == Some(active_id.as_str())
+                && header.id != active_id
+                && next.as_ref().is_none_or(|(best_at, _, _)| at > best_at)
+            {
+                next = Some((*at, header.id.clone(), path.clone()));
+            }
+        }
+        let Some((_, next_id, next_path)) = next else {
+            break;
+        };
+        active_id = next_id;
+        active_path = Some(next_path);
+    }
+    active_path.map(|path| (active_id, path))
+}
+
 pub(crate) fn resolve_session_file(
     cwd: &str,
     agent: &str,
@@ -327,7 +401,7 @@ pub(crate) fn resolve_session_file(
             .then(|| crate::modules::agy::transcript_path(id))
             .flatten();
     }
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<(PathBuf, Header)> = Vec::new();
     for path in session_paths(cwd, agent).ok()? {
         if id.is_some_and(|id| {
             !path
@@ -354,12 +428,20 @@ pub(crate) fn resolve_session_file(
         {
             continue;
         }
-        candidates.push(path);
-        if candidates.len() > 1 {
+        candidates.push((path, header));
+        if candidates.len() > 1 && (agent != "claude" || id.is_some()) {
             return None;
         }
     }
-    (candidates.len() == 1).then(|| candidates.remove(0))
+    if agent == "claude" && id.is_none() && candidates.len() > 1 {
+        // Within one Claude run, /clear spawns a successor linked via derived-from.
+        let superseded: std::collections::HashSet<String> = candidates
+            .iter()
+            .filter_map(|(_, header)| header.derived_from_clear.clone())
+            .collect();
+        candidates.retain(|(_, header)| !superseded.contains(&header.id));
+    }
+    (candidates.len() == 1).then(|| candidates.remove(0).0)
 }
 
 pub(crate) fn session_id_for_file(path: &Path, agent: &str, cwd: &str) -> Option<String> {

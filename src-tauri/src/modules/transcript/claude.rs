@@ -161,6 +161,7 @@ struct ParseState {
     steps: Vec<Message>,
     turn_started: Option<i64>,
     turn_open: bool,
+    cleared: bool,
     awaiting_result: HashMap<String, (usize, usize)>,
 }
 
@@ -213,6 +214,19 @@ impl super::jsonl::JsonlState for ParseState {
                         .and_then(Value::as_str)
                         .map(str::to_string);
                 }
+                Some("derived-from") => {
+                    if value
+                        .get("sessions")
+                        .and_then(Value::as_array)
+                        .is_some_and(|sessions| {
+                            sessions.iter().any(|entry| {
+                                entry.get("via").and_then(Value::as_str) == Some("clear")
+                            })
+                        })
+                    {
+                        self.cleared = true;
+                    }
+                }
                 Some("user") => {
                     let results = count_blocks(&value, "tool_result");
                     if results > 0 {
@@ -232,6 +246,16 @@ impl super::jsonl::JsonlState for ParseState {
                     {
                         continue;
                     }
+                    let text = user_text(&value);
+                    let trimmed = text.trim_start();
+                    if trimmed.starts_with("<command-name>")
+                        || trimmed.starts_with("<local-command-")
+                    {
+                        if trimmed.contains("<command-name>/clear</command-name>") {
+                            self.cleared = true;
+                        }
+                        continue;
+                    }
                     let at = timestamp(&value);
                     turn_started = Some(at);
                     turn_open = true;
@@ -240,7 +264,7 @@ impl super::jsonl::JsonlState for ParseState {
                         id: entry_id(&value, self.sequence),
                         role: "user",
                         at,
-                        text: user_text(&value),
+                        text,
                         reasoning: None,
                         parts: Vec::new(),
                     });
@@ -283,7 +307,7 @@ impl super::jsonl::JsonlState for ParseState {
     }
 
     fn snapshot(&self, session_id: String, revision: i64) -> Option<Transcript> {
-        if self.steps.is_empty() {
+        if self.steps.is_empty() && !self.cleared {
             return None;
         }
 

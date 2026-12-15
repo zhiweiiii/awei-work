@@ -376,12 +376,42 @@ impl Session {
         } else {
             None
         };
-        if run.file.is_some()
-            && agy_id
+        if let Some(current_file) = run.file.as_ref() {
+            if run.name == "claude" {
+                let current_id = run.session_id.as_deref().or_else(|| {
+                    current_file
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .filter(|id| crate::modules::sessions::valid_id(id))
+                });
+                if let Some(current_id) = current_id {
+                    if let Some((next_id, next_file)) =
+                        crate::modules::sessions::claude_clear_successor(
+                            cwd,
+                            current_id,
+                            run.started_at,
+                        )
+                    {
+                        let mut agent = self.agent.lock().ok()?;
+                        let current = agent.as_mut()?;
+                        if current.id != run.id
+                            || current.name != run.name
+                            || current.file.as_deref() != Some(current_file.as_path())
+                        {
+                            return None;
+                        }
+                        current.session_id = Some(next_id);
+                        current.file = Some(next_file.clone());
+                        return Some(next_file);
+                    }
+                }
+            }
+            if agy_id
                 .as_ref()
                 .is_none_or(|id| Some(id) == run.session_id.as_ref())
-        {
-            return run.file;
+            {
+                return Some(current_file.clone());
+            }
         }
         let file = crate::modules::sessions::resolve_session_file(
             cwd,

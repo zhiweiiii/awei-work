@@ -1573,11 +1573,14 @@ function handleText(raw: unknown) {
       if (attachedId === null || pendingAttachId !== null) break;
       if (!isTranscriptMsg(raw)) break;
       const next = raw;
+      const sessionChanged =
+        transcript !== null && transcript.session_id !== next.session_id;
       transcript = next;
       conv.setAgent(next.source);
-      awaitingTranscript = awaitingTranscript.filter(
-        (a) => !transcriptRecorded(next, a),
-      );
+      awaitingTranscript = sessionChanged
+        ? []
+        : awaitingTranscript.filter((a) => !transcriptRecorded(next, a));
+      if (sessionChanged) setPinned(true);
       render();
       // A running turn's elapsed time has to advance between polls.
       startWorkingTicker();
