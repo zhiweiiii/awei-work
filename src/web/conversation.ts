@@ -177,6 +177,7 @@ export class Conversation {
   setAgent(agent: string | null) {
     if (agent === this.agent) return;
     this.agent = agent;
+    this.prevScreen = [];
     this.scheduleFlush();
   }
 
@@ -391,18 +392,15 @@ export class Conversation {
 
   private flush(asShell = false) {
     const buf = this.term.buffer.active;
-    if (buf.type === "alternate") {
-      this.flushAlt();
-    } else {
-      this.flushNormal(asShell);
-    }
+    const changed =
+      buf.type === "alternate" ? this.flushAlt() : this.flushNormal(asShell);
     this.armIdle();
-    this.onChange();
+    if (changed) this.onChange();
   }
 
   // ── Alternate screen ───────────────────────────────────────────────────
 
-  private flushAlt() {
+  private flushAlt(): boolean {
     const buf = this.term.buffer.active;
     const cur: string[] = [];
     for (let y = 0; y < this.term.rows; y++) {
@@ -433,8 +431,10 @@ export class Conversation {
       this.prevScreen = cur;
       this.setLive(cur);
       this.firstFrame = false;
-      return;
+      return true;
     }
+
+    if (sameLines(this.prevScreen, cur)) return false;
 
     this.stats.frames++;
     const scrolled = detectScroll(this.prevScreen, cur);
@@ -456,6 +456,7 @@ export class Conversation {
     }
     this.prevScreen = cur;
     this.setLive(cur);
+    return true;
   }
 
   private setLive(screen: string[]) {
@@ -559,9 +560,11 @@ export class Conversation {
 
   // ── Normal buffer ──────────────────────────────────────────────────────
 
-  private flushNormal(asShell = false) {
+  private flushNormal(asShell = false): boolean {
     const buf = this.term.buffer.active;
+    let changed = false;
     if (this.inAlt || (this.agent === null && this.liveScreen !== null)) {
+      changed = true;
       // The program exited. Whatever was still on its screen never scrolled
       // off, so fold it into the history before moving on — through the same
       // parse as every other frame: furniture stripped, echoes marked. Raw-
@@ -623,15 +626,26 @@ export class Conversation {
         if (line.isWrapped && fresh.length > 0) fresh[fresh.length - 1] += text;
         else fresh.push(text);
       }
-      if (fresh.length > 0)
+      if (fresh.length > 0) {
         this.appendBlocks(markEchoes(toBlocks(fresh), this.recentSends));
+        changed = true;
+      }
       this.readUpTo = Math.max(this.readUpTo, buf.baseY);
       const screen: string[] = [];
       for (let y = 0; y < this.term.rows; y++)
-        screen.push(buf.getLine(buf.baseY + y)?.translateToString(true) ?? "");
-      this.setLive(screen);
+        screen.push(
+          (buf.getLine(buf.baseY + y)?.translateToString(true) ?? "").replace(
+            /\s+$/,
+            "",
+          ),
+        );
+      if (!sameLines(this.prevScreen, screen)) {
+        this.prevScreen = screen;
+        this.setLive(screen);
+        changed = true;
+      }
       this.recycleIfNeeded();
-      return;
+      return changed;
     }
     this.liveScreen = null;
     this.liveBlocks = [];
@@ -662,8 +676,12 @@ export class Conversation {
     }
     this.readUpTo = end;
 
-    if (fresh.length > 0) this.appendOutput(fresh);
+    if (fresh.length > 0) {
+      this.appendOutput(fresh);
+      changed = true;
+    }
     this.recycleIfNeeded();
+    return changed;
   }
 
   // ── Shared ─────────────────────────────────────────────────────────────
@@ -844,6 +862,10 @@ export class Conversation {
  *  new one. A program with a fixed footer (an input box, a status line) still
  *  matches, because the scrolling region is the bulk of the screen — those few
  *  unmatched footer rows do not outvote it. */
+function sameLines(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((line, index) => line === b[index]);
+}
+
 function detectScroll(prev: string[], cur: string[]): number {
   const height = Math.min(prev.length, cur.length);
   if (height < 6) return 0;
@@ -1280,14 +1302,30 @@ function isWorkingLine(raw: string): boolean {
   return WORKING_METRIC.test(stripChrome(raw));
 }
 
+const PROMPT_LEAD = /^\s*[>❯›]/u;
+const RAW_SPINNER_LEAD =
+  /^\s*(?:[\u2800-\u28FF]|[*·•‧✻✽✢✳✦✧⏺●○◐◓◑◒])/u;
+const WORKING_VERB =
+  /^(?:thinking|working|reconnecting|running|searching|reading|editing|planning|loading|connecting|generating|analyzing|streaming|waiting|思考|处理|执行|搜索|正在|加载|连接|生成|分析)/iu;
+
 function readWorking(raw: string): Thinking | null {
-  const text = stripChrome(raw).replace(SPINNER_LEAD, "").trim();
+  if (PROMPT_LEAD.test(raw) || isInputBox(raw)) return null;
+  const stripped = stripChrome(raw);
+  const text = stripped.replace(SPINNER_LEAD, "").trim();
   if (text === "" || text.length > WORKING_MAX) return null;
   const m =
     WORKING.exec(text) ?? /^(Working|Thinking|Reconnecting)\s*\(/i.exec(text);
   if (!m) return null;
   const label = m[1].trim();
   if (label === "" || isWidget(label)) return null;
+  // Require a spinner glyph, a working metric, or a known working verb so idle
+  // input placeholders ("Ask anything...", "Type a message...") never trigger
+  // live-screen fallback on an idle session.
+  const hasEvidence =
+    RAW_SPINNER_LEAD.test(raw) ||
+    WORKING_METRIC.test(stripped) ||
+    WORKING_VERB.test(label);
+  if (!hasEvidence) return null;
   const ms = ELAPSED_MS.exec(text);
   if (ms) {
     return { label, seconds: Number(ms[1]) * 60 + Number(ms[2]) };

@@ -432,6 +432,7 @@ impl Session {
                 return Err("terminal exited".into());
             }
             let agent = self.agent.lock().map_err(|_| "agent state unavailable")?;
+            let has_agent = agent.is_some();
             let bracketed = agent
                 .as_ref()
                 .is_some_and(|run| matches!(run.name.as_str(), "codex" | "agy"));
@@ -444,6 +445,11 @@ impl Session {
                 .map_err(|e| e.to_string())?;
             if bracketed {
                 writer.write_all(b"\x1b[201~").map_err(|e| e.to_string())?;
+            }
+            if has_agent {
+                // Separate text/paste from CR so TUI paste detectors do not swallow Enter.
+                writer.flush().map_err(|e| e.to_string())?;
+                std::thread::sleep(Duration::from_millis(40));
             }
             writer.write_all(b"\r").map_err(|e| e.to_string())?;
             writer.flush().map_err(|e| e.to_string())

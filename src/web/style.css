@@ -91,6 +91,7 @@ body {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
 }
@@ -221,6 +222,7 @@ body {
 
 /* ── Composer ────────────────────────────────────────────────────────── */
 .composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -292,6 +294,9 @@ body {
   border-radius: 8px;
   white-space: nowrap;
   flex-shrink: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .key-btn:active {
   background: rgba(88, 166, 255, 0.2);
@@ -326,7 +331,7 @@ body {
 }
 .send-btn {
   flex-shrink: 0;
-  width: 48px;
+  width: 52px;
   height: 44px;
   border: none;
   border-radius: 12px;
@@ -336,6 +341,9 @@ body {
   font-weight: 700;
   display: grid;
   place-items: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .send-btn:disabled {
   opacity: 0.5;
@@ -853,15 +861,24 @@ body {
    there is no way back: new output no longer pulls the view down, which is
    the whole point of having scrolled up. */
 .to-bottom {
-  align-self: center;
-  margin: 2px 0 8px;
-  padding: 5px 12px;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  z-index: 20;
+  margin: 0;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--sheet-bg);
+  background: rgba(22, 27, 34, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--fg);
   font-size: 11px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .to-bottom:active {

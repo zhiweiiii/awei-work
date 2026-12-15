@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::Transcript;
 
 static REVISION: AtomicI64 = AtomicI64::new(1);
-const CACHE_LIMIT: usize = 8;
+const CACHE_LIMIT: usize = 64;
 const MAX_RECORD_BYTES: u64 = 16 * 1024 * 1024;
 const READ_SLICE_BYTES: u64 = 32 * 1024 * 1024;
 const READ_SLICE_TIME: Duration = Duration::from_millis(200);
@@ -60,6 +60,11 @@ pub(super) struct ReaderCache<S> {
     entries: Mutex<HashMap<PathBuf, Arc<Mutex<Entry<S>>>>>,
 }
 
+enum ReadOutcome {
+    Ready(Option<Arc<Transcript>>),
+    CatchingUp(Option<Arc<Transcript>>),
+}
+
 impl<S: JsonlState> ReaderCache<S> {
     pub fn new() -> Self {
         Self {
@@ -74,14 +79,13 @@ impl<S: JsonlState> ReaderCache<S> {
     ) -> Option<Arc<Transcript>> {
         let started = Instant::now();
         loop {
-            let snapshot = self.read(path, &mut session_id);
-            if snapshot.is_some() || started.elapsed() >= Duration::from_secs(2) {
-                return snapshot;
-            }
-            let entry = self.entries.lock().ok()?.get(path)?.clone();
-            let entry = entry.lock().ok()?;
-            if entry.mark.is_none() || entry.caught_up || entry.rejected_record {
-                return None;
+            match self.read_step(path, &mut session_id) {
+                ReadOutcome::Ready(snapshot) => return snapshot,
+                ReadOutcome::CatchingUp(previous) => {
+                    if started.elapsed() >= Duration::from_secs(2) {
+                        return previous;
+                    }
+                }
             }
         }
     }
@@ -91,53 +95,78 @@ impl<S: JsonlState> ReaderCache<S> {
         path: &Path,
         session_id: impl FnOnce() -> Option<String>,
     ) -> Option<Arc<Transcript>> {
-        let entry = {
-            let mut entries = self.entries.lock().ok()?;
+        match self.read_step(path, session_id) {
+            ReadOutcome::Ready(snapshot) | ReadOutcome::CatchingUp(snapshot) => snapshot,
+        }
+    }
+
+    fn read_step(&self, path: &Path, session_id: impl FnOnce() -> Option<String>) -> ReadOutcome {
+        let Some(entry) = ({
+            let Ok(mut entries) = self.entries.lock() else {
+                return ReadOutcome::Ready(None);
+            };
             if !entries.contains_key(path) && entries.len() >= CACHE_LIMIT {
-                let oldest = entries
+                let Some(oldest) = entries
                     .iter()
                     .filter_map(|(path, entry)| {
                         entry.try_lock().ok().map(|e| (e.used, path.clone()))
                     })
                     .min_by_key(|(used, _)| *used)
-                    .map(|(_, path)| path)?;
+                    .map(|(_, path)| path)
+                else {
+                    return ReadOutcome::Ready(None);
+                };
                 entries.remove(&oldest);
             }
-            entries
-                .entry(path.to_path_buf())
-                .or_insert_with(|| Arc::new(Mutex::new(Entry::default())))
-                .clone()
+            Some(
+                entries
+                    .entry(path.to_path_buf())
+                    .or_insert_with(|| Arc::new(Mutex::new(Entry::default())))
+                    .clone(),
+            )
+        }) else {
+            return ReadOutcome::Ready(None);
         };
-        let mut entry = entry.lock().ok()?;
+        let Ok(mut entry) = entry.lock() else {
+            return ReadOutcome::Ready(None);
+        };
         entry.used = std::time::Instant::now();
-        let metadata = fs::metadata(path).ok()?;
+        let Ok(metadata) = fs::metadata(path) else {
+            return ReadOutcome::Ready(None);
+        };
         let mark = Mark {
             length: metadata.len(),
             modified: metadata.modified().ok(),
             created: metadata.created().ok(),
         };
         if entry.mark.as_ref() == Some(&mark) && entry.caught_up {
-            return entry.snapshot.clone();
+            return ReadOutcome::Ready(entry.snapshot.clone());
         }
         if entry.mark.as_ref().is_some_and(|old| {
             mark.length < old.length
                 || mark.created != old.created
                 || (mark.length == old.length && mark.modified != old.modified)
         }) {
+            // Keep the previous snapshot visible while re-reading slices so
+            // mobile viewers never flash back to raw screen parsing mid-read.
             entry.state = S::default();
             entry.session_id = None;
             entry.offset = 0;
-            entry.snapshot = None;
             entry.caught_up = false;
             entry.rejected_record = false;
         }
         if entry.rejected_record {
             entry.mark = Some(mark);
             entry.caught_up = true;
-            return None;
+            entry.snapshot = None;
+            return ReadOutcome::Ready(None);
         }
-        let mut file = File::open(path).ok()?;
-        file.seek(SeekFrom::Start(entry.offset)).ok()?;
+        let Ok(mut file) = File::open(path) else {
+            return ReadOutcome::Ready(entry.snapshot.clone());
+        };
+        if file.seek(SeekFrom::Start(entry.offset)).is_err() {
+            return ReadOutcome::Ready(entry.snapshot.clone());
+        }
         let mut reader = BufReader::new(file.take(mark.length.saturating_sub(entry.offset)));
         let mut bytes = Vec::new();
         let mut consumed = 0u64;
@@ -151,10 +180,12 @@ impl<S: JsonlState> ReaderCache<S> {
                 break;
             }
             bytes.clear();
-            let size = Read::by_ref(&mut reader)
+            let Ok(size) = Read::by_ref(&mut reader)
                 .take(MAX_RECORD_BYTES + 1)
                 .read_until(b'\n', &mut bytes)
-                .ok()?;
+            else {
+                return ReadOutcome::Ready(entry.snapshot.clone());
+            };
             if size == 0 {
                 break;
             }
@@ -164,7 +195,7 @@ impl<S: JsonlState> ReaderCache<S> {
                 entry.snapshot = None;
                 entry.mark = Some(mark);
                 log::warn!("transcript: record exceeds size limit; using screen fallback");
-                return None;
+                return ReadOutcome::Ready(None);
             }
             if bytes.last() != Some(&b'\n') {
                 break;
@@ -178,19 +209,20 @@ impl<S: JsonlState> ReaderCache<S> {
         entry.caught_up = caught_up;
         if !caught_up {
             entry.mark = Some(mark);
-            entry.snapshot = None;
-            return None;
+            return ReadOutcome::CatchingUp(entry.snapshot.clone());
         }
         if consumed == 0 && entry.snapshot.is_some() {
             entry.mark = Some(mark);
-            return entry.snapshot.clone();
+            return ReadOutcome::Ready(entry.snapshot.clone());
         }
-        let id = entry.session_id.clone().or_else(session_id)?;
+        let Some(id) = entry.session_id.clone().or_else(session_id) else {
+            return ReadOutcome::Ready(None);
+        };
         entry.session_id = Some(id.clone());
         entry.revision = REVISION.fetch_add(1, Ordering::Relaxed);
         entry.snapshot = entry.state.snapshot(id, entry.revision).map(Arc::new);
         entry.mark = Some(mark);
-        entry.snapshot.clone()
+        ReadOutcome::Ready(entry.snapshot.clone())
     }
 }
 

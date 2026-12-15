@@ -273,19 +273,40 @@ const conv = new Conversation(() => {
  *  updated in place instead of rebuilding the whole thread on every chunk. */
 const nodes = new Map<number, HTMLElement>();
 
+function findVisibleBlock(node: Element, viewportTop: number): Element {
+  if (!node.classList.contains("transcript")) return node;
+  for (const part of node.children) {
+    if (part.getBoundingClientRect().bottom <= viewportTop + 1) continue;
+    if (part.classList.contains("turn-text")) {
+      for (const block of part.children) {
+        if (block.getBoundingClientRect().bottom > viewportTop + 1)
+          return block;
+      }
+    }
+    return part;
+  }
+  return node;
+}
+
 function readingAnchor(): { node: Element; top: number } | null {
   if (pinnedToBottom) return null;
   const top = threadEl.getBoundingClientRect().top;
-  for (const group of [turnsEl, pendingEl, liveBlocksEl]) {
+  const groups = transcript
+    ? [turnsEl, pendingEl, liveBlocksEl]
+    : [turnsEl, liveBlocksEl, pendingEl];
+  for (const group of groups) {
     for (const node of group.children) {
       const rect = node.getBoundingClientRect();
-      if (rect.bottom > top) return { node, top: rect.top };
+      if (rect.bottom > top + 1) {
+        const target = findVisibleBlock(node, top);
+        return { node: target, top: target.getBoundingClientRect().top };
+      }
     }
   }
   return null;
 }
 
-function render() {
+function paintTitle() {
   const session = knownSessions.find((item) => item.id === attachedId);
   const program = transcript?.source ?? conv.program;
   const name =
@@ -298,16 +319,20 @@ function render() {
           : program;
   const path = session?.cwd?.split(/[\\/]/).filter(Boolean).pop();
   const label = session?.title || path;
-  $("#title").textContent =
-    [name, label].filter(Boolean).join(" · ") || "awei-work";
-  $("#title").title = session?.cwd ?? label ?? "awei-work";
+  const nextText = [name, label].filter(Boolean).join(" · ") || "awei-work";
+  const nextTitle = session?.cwd ?? label ?? "awei-work";
+  const titleEl = $("#title");
+  if (titleEl.textContent !== nextText) titleEl.textContent = nextText;
+  if (titleEl.title !== nextTitle) titleEl.title = nextTitle;
+}
+
+function render() {
+  paintTitle();
   const stick = pinnedToBottom;
-  const anchor = readingAnchor();
-  if (transcript) {
-    renderTranscript(transcript);
-  } else {
-    renderScreenTurns();
-  }
+  const anchor = !stick && !touching ? readingAnchor() : null;
+  let contentChanged = transcript
+    ? renderTranscript(transcript)
+    : renderScreenTurns();
   // Where the unconfirmed bubble belongs depends on what it is waiting for.
   //
   // Under a transcript it is the QUESTION and #live-blocks is the reply being
@@ -317,11 +342,20 @@ function render() {
   // On the screen path it really is the newest thing: the program's repaint is
   // what is on screen, and a bubble pushed above it would sit over content
   // older than itself. So the DOM order stands there.
-  streamEl.dataset.order = transcript ? "transcript" : "screen";
-  paintLiveScreen();
-  if (stick) scrollToBottom();
-  else if (anchor?.node.isConnected)
-    threadEl.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top;
+  const order = transcript ? "transcript" : "screen";
+  if (streamEl.dataset.order !== order) {
+    streamEl.dataset.order = order;
+    contentChanged = true;
+  }
+  if (paintLiveScreen()) contentChanged = true;
+  if (!contentChanged) return;
+  if (stick) {
+    if (touching) deferredStick = true;
+    else scrollToBottom();
+  } else if (!touching && anchor?.node.isConnected) {
+    const delta = anchor.node.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) >= 1) adjustScrollTop(delta);
+  }
 }
 
 /** Rendered transcript turns, keyed by message id. */
@@ -332,10 +366,12 @@ const transcriptNodes = new Map<string, HTMLElement>();
  *  Nothing here is inferred: who said what, what the agent thought, and which
  *  tools it ran are all stated. That is the whole point of reading the
  *  transcript instead of the screen. */
-function renderTranscript(t: TranscriptMsg) {
+function renderTranscript(t: TranscriptMsg): boolean {
+  let changed = false;
   if (nodes.size > 0) {
     for (const node of nodes.values()) node.remove();
     nodes.clear();
+    changed = true;
   }
   const live = new Set<string>();
   // Placed in transcript order, not in the order the ids were first seen.
@@ -350,19 +386,25 @@ function renderTranscript(t: TranscriptMsg) {
     if (!node) {
       node = document.createElement("div");
       transcriptNodes.set(message.id, node);
+      changed = true;
     }
-    paintTranscriptMessage(node, message);
+    if (paintTranscriptMessage(node, message)) changed = true;
     const target: ChildNode | null = prev
       ? prev.nextSibling
       : turnsEl.firstChild;
-    if (node !== target) turnsEl.insertBefore(node, target);
+    if (node !== target) {
+      turnsEl.insertBefore(node, target);
+      changed = true;
+    }
     prev = node;
   }
   for (const [id, node] of transcriptNodes) {
     if (live.has(id)) continue;
     node.remove();
     transcriptNodes.delete(id);
+    changed = true;
   }
+  return changed;
 }
 
 /** Prose the agent wrote, as Markdown.
@@ -436,8 +478,11 @@ function toolNode(
   return box;
 }
 
-function paintTranscriptMessage(node: HTMLElement, m: TranscriptMessage) {
-  if (sameTranscriptMessage(transcriptPainted.get(node), m)) return;
+function paintTranscriptMessage(
+  node: HTMLElement,
+  m: TranscriptMessage,
+): boolean {
+  if (sameTranscriptMessage(transcriptPainted.get(node), m)) return false;
   transcriptPainted.set(node, m);
   const parts = m.parts ?? [];
   // `transcript` marks prose the agent WROTE, as opposed to output a
@@ -446,7 +491,7 @@ function paintTranscriptMessage(node: HTMLElement, m: TranscriptMessage) {
   node.className = m.role === "user" ? "turn sent" : "turn output transcript";
   if (m.role === "user") {
     if (node.textContent !== m.text) node.textContent = m.text;
-    return;
+    return true;
   }
   const content = document.createDocumentFragment();
 
@@ -482,6 +527,7 @@ function paintTranscriptMessage(node: HTMLElement, m: TranscriptMessage) {
     content.appendChild(think);
   }
   patchChildren(node, Array.from(content.childNodes));
+  return true;
 }
 
 const transcriptPainted = new WeakMap<HTMLElement, TranscriptMessage>();
@@ -517,10 +563,12 @@ function sameTranscriptMessage(
   );
 }
 
-function renderScreenTurns() {
+function renderScreenTurns(): boolean {
+  let changed = false;
   if (transcriptNodes.size > 0) {
     for (const node of transcriptNodes.values()) node.remove();
     transcriptNodes.clear();
+    changed = true;
   }
   const live = new Set<number>();
 
@@ -531,14 +579,17 @@ function renderScreenTurns() {
       node = document.createElement("div");
       nodes.set(turn.id, node);
       turnsEl.appendChild(node);
+      changed = true;
     }
-    paint(node, turn);
+    if (paint(node, turn)) changed = true;
   }
   for (const [id, node] of nodes) {
     if (live.has(id)) continue;
     node.remove();
     nodes.delete(id);
+    changed = true;
   }
+  return changed;
 }
 
 /** The part of the conversation still on a full-screen program's screen.
@@ -548,7 +599,8 @@ function renderScreenTurns() {
  *  should have to think about. The split is purely mechanical — history is
  *  appended once and left alone, this part is rebuilt whenever the program
  *  repaints — and between them they cover the conversation exactly once. */
-function paintLiveScreen() {
+function paintLiveScreen(): boolean {
+  let bubblesChanged = false;
   // Under a transcript the screen is not the conversation and must not be
   // rendered as one - it would repeat what the transcript already says. Two
   // exceptions, both of them things the transcript cannot know yet:
@@ -570,6 +622,7 @@ function paintLiveScreen() {
   const sig = JSON.stringify(blocks);
   if (liveBlocksEl.dataset.sig !== sig) {
     liveBlocksEl.dataset.sig = sig;
+    bubblesChanged = true;
     patchChildren(
       liveBlocksEl,
       blocks.map((b) => {
@@ -589,6 +642,7 @@ function paintLiveScreen() {
   const psig = JSON.stringify(pending);
   if (pendingEl.dataset.sig !== psig) {
     pendingEl.dataset.sig = psig;
+    bubblesChanged = true;
     pendingEl.replaceChildren(
       ...pending.map((text) => {
         const node = document.createElement("div");
@@ -657,6 +711,7 @@ function paintLiveScreen() {
       );
     }
   }
+  return bubblesChanged;
 }
 
 /** How long a value read off the screen survives a frame that failed to
@@ -1029,26 +1084,27 @@ function collapse(text: string): string {
 /** Signature of what a node currently shows, so unchanged turns are skipped. */
 const painted = new WeakMap<HTMLElement, string>();
 
-function paint(node: HTMLElement, turn: Turn) {
+function paint(node: HTMLElement, turn: Turn): boolean {
   const sig =
     turn.kind === "sent" || turn.kind === "note"
       ? `${turn.kind}:${turn.text}`
       : `output:${JSON.stringify(turn.lines)}:${turn.open}`;
-  if (painted.get(node) === sig) return;
+  if (painted.get(node) === sig) return false;
   painted.set(node, sig);
 
   if (turn.kind === "sent") {
     node.className = "turn sent";
     node.textContent = turn.text;
-    return;
+    return true;
   }
   if (turn.kind === "note") {
     node.className = "turn note";
     node.textContent = turn.text;
-    return;
+    return true;
   }
   node.className = `${outputClass(turn.lines)}${turn.open ? " live" : ""}`;
   node.textContent = turn.lines.join("\n");
+  return true;
 }
 
 function outputClass(lines: string[]): string {
@@ -1083,43 +1139,123 @@ function startWorkingTicker() {
   }, 1000);
 }
 
-function isNearBottom(): boolean {
-  return (
-    threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight < 120
+const UNPIN_DISTANCE_PX = 24;
+const REPIN_DISTANCE_PX = 16;
+const WHEEL_GESTURE_MS = 600;
+const MOMENTUM_WINDOW_MS = 350;
+const TOUCHEND_MOMENTUM_MS = 1200;
+
+function distanceFromBottom(): number {
+  return Math.max(
+    0,
+    threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight,
   );
-}
-function scrollToBottom() {
-  threadEl.scrollTop = threadEl.scrollHeight;
 }
 
 /** Whether new output should pull the view down with it.
  *
- *  Deciding this by measuring the scroll position at render time does not
- *  work: the thread is rebuilt as output arrives, and while a container's
- *  children are being replaced its height collapses and the browser clamps
- *  `scrollTop`. The next measurement then reads as "at the bottom" however far
- *  up the reader had scrolled, and the view yanks itself back down.
- *
- *  So it is decided by the reader instead, and only ever changed inside a
- *  gesture: scroll away and it unpins, scroll back to the bottom and it pins
- *  again. Layout churn cannot move it because churn is not a gesture. */
+ *  Unpin immediately on any upward scroll off the bottom so live updates never
+ *  yank the reader back down; only re-pin once they scroll back to the bottom.
+ *  Keep tracking through touch drags and post-fling momentum, while ignoring
+ *  programmatic scrollTop writes. */
 let pinnedToBottom = true;
-/** Open while a gesture is in flight, so only measurements taken during one
- *  count. */
-let gestureUntil = 0;
-const GESTURE_WINDOW_MS = 500;
+let touching = false;
+let deferredStick = false;
+let userScrollUntil = 0;
+let programmaticScrollUntil = 0;
+let lastScrollTop = 0;
 
-function noteScrollGesture() {
-  gestureUntil = Date.now() + GESTURE_WINDOW_MS;
+function scrollToBottom() {
+  deferredStick = false;
+  const target = Math.max(0, threadEl.scrollHeight - threadEl.clientHeight);
+  if (Math.abs(threadEl.scrollTop - target) < 1) {
+    lastScrollTop = threadEl.scrollTop;
+    return;
+  }
+  programmaticScrollUntil = performance.now() + 120;
+  threadEl.scrollTop = target;
+  lastScrollTop = threadEl.scrollTop;
 }
 
-threadEl.addEventListener("wheel", noteScrollGesture, { passive: true });
-threadEl.addEventListener("touchmove", noteScrollGesture, { passive: true });
+function adjustScrollTop(delta: number) {
+  programmaticScrollUntil = performance.now() + 120;
+  threadEl.scrollTop += delta;
+  lastScrollTop = threadEl.scrollTop;
+}
+
+threadEl.addEventListener(
+  "touchstart",
+  () => {
+    touching = true;
+    deferredStick = false;
+    programmaticScrollUntil = 0;
+    userScrollUntil = performance.now() + TOUCHEND_MOMENTUM_MS;
+    lastScrollTop = threadEl.scrollTop;
+  },
+  { passive: true },
+);
+threadEl.addEventListener(
+  "touchmove",
+  () => {
+    touching = true;
+    programmaticScrollUntil = 0;
+    userScrollUntil = performance.now() + TOUCHEND_MOMENTUM_MS;
+  },
+  { passive: true },
+);
+const endTouch = () => {
+  if (!touching) return;
+  touching = false;
+  userScrollUntil = performance.now() + TOUCHEND_MOMENTUM_MS;
+  if (deferredStick && pinnedToBottom) {
+    deferredStick = false;
+    scrollToBottom();
+  }
+};
+threadEl.addEventListener("touchend", endTouch, { passive: true });
+threadEl.addEventListener("touchcancel", endTouch, { passive: true });
+threadEl.addEventListener(
+  "wheel",
+  () => {
+    programmaticScrollUntil = 0;
+    userScrollUntil = performance.now() + WHEEL_GESTURE_MS;
+  },
+  { passive: true },
+);
+threadEl.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (event.pointerType === "touch") return;
+    programmaticScrollUntil = 0;
+    userScrollUntil = performance.now() + TOUCHEND_MOMENTUM_MS;
+    lastScrollTop = threadEl.scrollTop;
+  },
+  { passive: true },
+);
 threadEl.addEventListener(
   "scroll",
   () => {
-    if (Date.now() > gestureUntil) return;
-    setPinned(isNearBottom());
+    const now = performance.now();
+    const currentTop = threadEl.scrollTop;
+    const delta = currentTop - lastScrollTop;
+    lastScrollTop = currentTop;
+
+    const isUser = touching || now <= userScrollUntil;
+    if (!isUser || now <= programmaticScrollUntil) return;
+
+    if (!touching) {
+      userScrollUntil = Math.max(userScrollUntil, now + MOMENTUM_WINDOW_MS);
+    }
+
+    const dist = distanceFromBottom();
+    if (pinnedToBottom) {
+      if ((delta < -1 && dist > 6) || (delta <= 0 && dist > UNPIN_DISTANCE_PX)) {
+        deferredStick = false;
+        setPinned(false);
+      }
+    } else if (dist <= REPIN_DISTANCE_PX && (delta > 0 || dist <= 4)) {
+      setPinned(true);
+    }
   },
   { passive: true },
 );
@@ -1127,12 +1263,15 @@ threadEl.addEventListener(
 function setPinned(next: boolean) {
   if (pinnedToBottom === next) return;
   pinnedToBottom = next;
+  if (!next) deferredStick = false;
   toBottomEl.hidden = next;
 }
 
 /** Pin and jump, for the moments that are always meant to land at the bottom:
- *  sending a message, answering a menu, the keyboard changing the viewport. */
+ *  sending a message, answering a menu, tapping back-to-bottom. */
 function followToBottom() {
+  touching = false;
+  userScrollUntil = 0;
   setPinned(true);
   scrollToBottom();
 }
@@ -1144,17 +1283,30 @@ function followToBottom() {
 const viewport = window.visualViewport;
 if (viewport) {
   let viewportQueued = false;
+  let lastVp = { height: -1, width: -1, top: -1, left: -1 };
   const applyViewport = () => {
     viewportQueued = false;
     if ((viewport.scale ?? 1) > 1.01) return;
     const height = Math.round(viewport.height);
+    const width = Math.round(viewport.width);
+    const top = Math.round(viewport.offsetTop);
+    const left = Math.round(viewport.offsetLeft);
+    if (
+      height === lastVp.height &&
+      width === lastVp.width &&
+      top === lastVp.top &&
+      left === lastVp.left
+    )
+      return;
+    const heightChanged = height !== lastVp.height;
+    lastVp = { height, width, top, left };
     app.style.setProperty("--app-height", `${height}px`);
-    app.style.setProperty("--app-width", `${Math.round(viewport.width)}px`);
-    app.style.setProperty("--app-top", `${Math.round(viewport.offsetTop)}px`);
-    app.style.setProperty("--app-left", `${Math.round(viewport.offsetLeft)}px`);
+    app.style.setProperty("--app-width", `${width}px`);
+    app.style.setProperty("--app-top", `${top}px`);
+    app.style.setProperty("--app-left", `${left}px`);
     app.dataset.keyboard = String(window.innerHeight - height > 100);
     app.dataset.compact = String(height < 500);
-    if (pinnedToBottom) scrollToBottom();
+    if (heightChanged && pinnedToBottom && !touching) scrollToBottom();
   };
   const queueViewport = () => {
     if (viewportQueued) return;
@@ -1168,7 +1320,7 @@ if (viewport) {
 }
 
 new ResizeObserver(() => {
-  if (pinnedToBottom) scrollToBottom();
+  if (pinnedToBottom && !touching) scrollToBottom();
 }).observe(threadEl);
 
 // ── WebSocket ────────────────────────────────────────────────────────────
@@ -1365,7 +1517,7 @@ function handleText(raw: unknown) {
       const sessions = raw.sessions;
       knownSessions = sessions;
       mobileWorkspace.receiveSessions(sessions);
-      render();
+      paintTitle();
       const live = sessions.filter((s) => s.live);
       emptyHint.hidden =
         attachedId !== null || pendingAttachId !== null || live.length > 0;
@@ -1689,13 +1841,66 @@ $("#sched-go").addEventListener("click", () => {
   }
 });
 
+const keepInputFocus = (event: Event) => event.preventDefault();
+toBottomEl.addEventListener("pointerdown", keepInputFocus);
+toBottomEl.addEventListener("mousedown", keepInputFocus);
 toBottomEl.addEventListener("click", followToBottom);
-sendButton.addEventListener("click", submit);
+
+// Keep #input focused while tapping Send so the soft keyboard does not close
+// mid-tap and move #btn-send out from under the finger before click fires.
+sendButton.addEventListener("pointerdown", keepInputFocus);
+sendButton.addEventListener("mousedown", keepInputFocus);
+let sendTouch: { id: number; x: number; y: number } | null = null;
+let lastTouchSubmitAt = 0;
+sendButton.addEventListener(
+  "touchstart",
+  (event) => {
+    if (sendButton.disabled || event.changedTouches.length === 0) return;
+    const touch = event.changedTouches[0];
+    sendTouch = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  },
+  { passive: true },
+);
+sendButton.addEventListener("touchcancel", () => {
+  sendTouch = null;
+});
+sendButton.addEventListener(
+  "touchend",
+  (event) => {
+    const start = sendTouch;
+    sendTouch = null;
+    if (!start || sendButton.disabled) return;
+    const touch = Array.from(event.changedTouches).find(
+      (item) => item.identifier === start.id,
+    );
+    if (!touch) return;
+    const moved = Math.hypot(touch.clientX - start.x, touch.clientY - start.y);
+    if (moved > 24) return;
+    const rect = sendButton.getBoundingClientRect();
+    const slop = 16;
+    if (
+      touch.clientX < rect.left - slop ||
+      touch.clientX > rect.right + slop ||
+      touch.clientY < rect.top - slop ||
+      touch.clientY > rect.bottom + slop
+    )
+      return;
+    event.preventDefault();
+    lastTouchSubmitAt = performance.now();
+    submit();
+  },
+  { passive: false },
+);
+sendButton.addEventListener("click", () => {
+  if (performance.now() - lastTouchSubmitAt < 500) return;
+  submit();
+});
 
 // Control keys: the things a shell needs that a soft keyboard has no key for.
 for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {
   if (!btn.dataset.ctrl && !btn.dataset.seq) continue;
-  btn.addEventListener("pointerdown", (event) => event.preventDefault());
+  btn.addEventListener("pointerdown", keepInputFocus);
+  btn.addEventListener("mousedown", keepInputFocus);
   btn.addEventListener("click", () => {
     const ctrl = btn.dataset.ctrl;
     const seq = btn.dataset.seq;
@@ -1713,9 +1918,14 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {
   });
 }
 
-// Keep the session list fresh: the desktop opens and closes terminals
-// without the phone being told.
-window.setInterval(() => send({ list: true }), 5000);
+// Keep the session list fresh while visible: the desktop opens and closes
+// terminals without the phone being told.
+window.setInterval(() => {
+  if (!document.hidden) send({ list: true });
+}, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) send({ list: true });
+});
 
 // ── Boot ─────────────────────────────────────────────────────────────────
 connect();

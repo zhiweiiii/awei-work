@@ -30,7 +30,7 @@ const MAX_MESSAGES: i64 = 600;
 const MAX_ROW_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TRANSCRIPT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PARTS: usize = 20_000;
-const CACHE_LIMIT: usize = 8;
+const CACHE_LIMIT: usize = 32;
 static REVISION: AtomicI64 = AtomicI64::new(1);
 
 struct Cached {
