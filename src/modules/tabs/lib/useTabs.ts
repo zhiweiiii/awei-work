@@ -1416,10 +1416,74 @@ export function useTabs(initial?: Partial<TerminalTab>) {
 
   const updateProjectAgentSnapshot = useCallback(
     (captured: Tab[]) => {
-      setTabs((current) => mergeProjectAgentSnapshot(current, captured));
+      setTabs((current) =>
+        mergeProjectAgentSnapshot(
+          current,
+          captured,
+          runningProjectIds(
+            current,
+            useAgentActivityStore.getState().agents,
+            ptyIdForLeaf,
+          ),
+        ),
+      );
     },
     [setTabs],
   );
+
+  // When the user manually exits an agent inside a terminal (e.g. /exit or
+  // Ctrl+C) and no other pane in that project still runs one, clear its saved
+  // resume identity so the next app restart does not relaunch it.
+  useEffect(() => {
+    return useAgentActivityStore.subscribe((state, prev) => {
+      const exitedPtys: number[] = [];
+      for (const [id, agent] of Object.entries(prev.agents)) {
+        if (
+          ["claude", "codex", "agy"].includes(agent) &&
+          !(id in state.agents)
+        ) {
+          exitedPtys.push(Number(id));
+        }
+      }
+      if (exitedPtys.length === 0) return;
+      const exitedSet = new Set(exitedPtys);
+      setTabs((current) => {
+        let changed = false;
+        const next = current.map((tab) => {
+          if (
+            tab.kind !== "terminal" ||
+            tab.parked ||
+            (!tab.lastAgentSession &&
+              tab.lastAgentMessageAt === undefined &&
+              !tab.autoResume)
+          )
+            return tab;
+          const leaves = leafIds(tab.paneTree);
+          const affected = leaves.some((leaf) => {
+            const ptyId = ptyIdForLeaf(leaf);
+            return ptyId !== null && exitedSet.has(ptyId);
+          });
+          if (!affected) return tab;
+          const stillRunning = leaves.some((leaf) => {
+            const ptyId = ptyIdForLeaf(leaf);
+            return (
+              ptyId !== null &&
+              ["claude", "codex", "agy"].includes(state.agents[ptyId] ?? "")
+            );
+          });
+          if (stillRunning) return tab;
+          changed = true;
+          return {
+            ...tab,
+            autoResume: false,
+            lastAgentSession: undefined,
+            lastAgentMessageAt: undefined,
+          };
+        });
+        return changed ? next : current;
+      });
+    });
+  }, [setTabs]);
 
   const reorderHeaderProjects = useCallback(
     (fromId: number, gap: number) => {

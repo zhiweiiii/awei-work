@@ -76,17 +76,34 @@ let transcript: TranscriptMsg | null = null;
  *  Each entry remembers the last user message the transcript already carried
  *  when it was sent, because "the transcript has this" can only be answered
  *  against what arrived AFTER the send. See `transcriptRecorded`. */
-type Awaiting = { text: string; afterId: string | null };
+type Awaiting = {
+  text: string;
+  afterId: string | null;
+  draftText: string;
+  at: number;
+};
 let awaitingTranscript: Awaiting[] = [];
+type ImageAttachment = {
+  id: string;
+  name: string;
+  previewUrl: string;
+  path: string | null;
+  uploading: boolean;
+};
+const MAX_ATTACHMENTS = 6;
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 type Submission = {
   id: string;
   text: string;
+  draftText: string;
+  attachmentIds: string[];
   leafId: number;
   afterId: string | null;
 };
 let pendingSubmission: Submission | null = null;
 const uncertainSubmissions = new Map<number, Submission>();
 const projectDrafts = new Map<number, string>();
+const projectAttachments = new Map<number, ImageAttachment[]>();
 let composerLeafId: number | null = null;
 let submissionTimer: number | null = null;
 let sendFeedbackTimer: number | undefined;
@@ -101,7 +118,7 @@ function finishSubmission(accepted: boolean, message?: string): void {
   if (!accepted) {
     uncertainSubmissions.set(pending.leafId, pending);
     resetSendFeedback();
-    toast(message || "发送未确认，内容已保留，请先检查终端");
+    toast(serverMessage(message) || "发送未确认，内容已保留，请先检查终端");
     return;
   }
   uncertainSubmissions.delete(pending.leafId);
@@ -112,20 +129,52 @@ function finishSubmission(accepted: boolean, message?: string): void {
       !transcriptRecorded(transcript, {
         text: pending.text,
         afterId: pending.afterId,
+        draftText: pending.draftText,
+        at: Date.now(),
       })
     ) {
-      awaitingTranscript.push({ text: pending.text, afterId: pending.afterId });
+      awaitingTranscript.push({
+        text: pending.text,
+        afterId: pending.afterId,
+        draftText: pending.draftText,
+        at: Date.now(),
+      });
+      scheduleAwaitingExpiry();
     }
     followToBottom();
   }
-  if (attachedId === pending.leafId && inputEl.value === pending.text) {
+  if (attachedId === pending.leafId && inputEl.value === pending.draftText) {
     inputEl.value = "";
     autoGrow();
+  }
+  if (pending.attachmentIds.length > 0) {
+    removeAttachments(pending.leafId, pending.attachmentIds);
   }
   sendButton.textContent = "✓";
   sendButton.dataset.sent = "true";
   sendButton.setAttribute("aria-label", "已写入终端，发送下一条消息");
   sendFeedbackTimer = window.setTimeout(resetSendFeedback, 850);
+}
+
+const SERVER_MESSAGES: Record<string, string> = {
+  "terminal attachment changed": "终端已切换，内容已保留",
+  "terminal exited": "终端已退出，内容已保留",
+  "terminal input unavailable": "终端暂时无法输入，内容已保留",
+  "paste boundary in input": "消息含有不支持的控制字符",
+  "invalid submission": "消息格式无效，内容已保留",
+  "no terminal attached": "没有已连接的终端",
+  "session already exited": "终端已退出",
+  "delay too long": "延时不能超过 48 小时",
+  "empty command": "命令为空或过长",
+  "invalid JSON": "请求格式无效",
+  "invalid workspace action": "桌面端不支持该操作",
+  "invalid terminal id": "终端不存在",
+};
+
+function serverMessage(message: string | undefined): string | undefined {
+  if (message?.startsWith("terminal write failed"))
+    return "写入终端失败，请检查桌面端";
+  return message && (SERVER_MESSAGES[message] ?? message);
 }
 
 /** Commands queued to run later, as the server last reported them. */
@@ -142,7 +191,10 @@ function finishSchedule(accepted: boolean, message?: string) {
   scheduleTimer = null;
   $("#sched-go").removeAttribute("disabled");
   if (!accepted) {
-    toast(message || "定时任务结果未确认，内容已保留，请检查任务列表");
+    toast(
+      serverMessage(message) ||
+        "定时任务结果未确认，内容已保留，请检查任务列表",
+    );
     return;
   }
   if (attachedId === pending.leafId && inputEl.value === pending.text) {
@@ -218,7 +270,16 @@ app.innerHTML = `
       <button id="btn-sched" class="key-btn" type="button" aria-expanded="false">定时发送</button>
     </div>
     <div class="composer-hint">回车换行 · 按键可横滑 · Ctrl+Enter 发送</div>
+    <div id="attachments" class="attachments" hidden></div>
     <div class="inputrow">
+      <button id="btn-image" class="img-btn" type="button" aria-label="上传图片" title="上传图片">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <circle cx="8.5" cy="9.5" r="1.5" />
+          <path d="M21 15l-5-5L5 20" />
+        </svg>
+      </button>
+      <input id="image-input" type="file" accept="image/*" multiple hidden />
       <textarea id="input" class="input" rows="1" placeholder="输入命令或消息…"
         aria-label="命令或消息" enterkeyhint="enter" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
       <button id="btn-send" class="send-btn" type="button" aria-label="发送消息">发送</button>
@@ -235,6 +296,9 @@ const statusEl = $("#status") as HTMLSpanElement;
 const toastEl = $("#toast") as HTMLDivElement;
 const inputEl = $("#input") as HTMLTextAreaElement;
 const sendButton = $("#btn-send") as HTMLButtonElement;
+const imageButton = $("#btn-image") as HTMLButtonElement;
+const imageInputEl = $("#image-input") as HTMLInputElement;
+const attachmentsEl = $("#attachments") as HTMLDivElement;
 const liveBlocksEl = $("#live-blocks") as HTMLDivElement;
 const pendingEl = $("#pending") as HTMLDivElement;
 const progStatusEl = $("#progstatus") as HTMLDivElement;
@@ -999,9 +1063,52 @@ function transcriptRecorded(t: TranscriptMsg, a: Awaiting): boolean {
       if (m.id === a.afterId) after = true;
       continue;
     }
-    if (m.role === "user" && sameMessage(collapse(m.text), want)) return true;
+    if (m.role !== "user") continue;
+    if (sameMessage(collapse(m.text), want)) return true;
+    // The agent records an attached image as a placeholder, not as its path.
+    if (a.text !== a.draftText && /\[Image #\d+\]/.test(m.text)) {
+      const said = collapse(m.text.replace(/\[Image #\d+\]/g, " "));
+      const draft = collapse(a.draftText);
+      if (draft === "" || said.includes(draft)) return true;
+    }
   }
   return false;
+}
+
+const AWAITING_COMMAND_MS = 8_000;
+const AWAITING_IDLE_MS = 45_000;
+
+/** Drop sends the agent will never record: a slash command it handled itself,
+ *  or a line a menu consumed. Order settles the rest - messages are recorded
+ *  in the order they were sent, so one that landed vouches for those before. */
+function settleAwaiting(t: TranscriptMsg, entries: Awaiting[]): Awaiting[] {
+  let settled = -1;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (transcriptRecorded(t, entries[i])) {
+      settled = i;
+      break;
+    }
+  }
+  const now = Date.now();
+  const busy = t.working != null || conv.thinking !== null;
+  return entries.slice(settled + 1).filter((a) => {
+    const age = now - a.at;
+    if (/^[/!]/.test(a.draftText.trim())) return age < AWAITING_COMMAND_MS;
+    return busy || age < AWAITING_IDLE_MS;
+  });
+}
+
+let awaitingTimer: number | null = null;
+function scheduleAwaitingExpiry() {
+  if (awaitingTimer !== null || awaitingTranscript.length === 0) return;
+  awaitingTimer = window.setTimeout(() => {
+    awaitingTimer = null;
+    if (!transcript || awaitingTranscript.length === 0) return;
+    const before = awaitingTranscript.length;
+    awaitingTranscript = settleAwaiting(transcript, awaitingTranscript);
+    if (awaitingTranscript.length !== before) render();
+    scheduleAwaitingExpiry();
+  }, 2_000);
 }
 
 /** Whether the agent is mid-turn, by any account.
@@ -1185,7 +1292,11 @@ function adjustScrollTop(delta: number) {
 
 threadEl.addEventListener(
   "touchstart",
-  () => {
+  (event) => {
+    // A repaint can remove the node under the finger, and its touchend then
+    // never bubbles up to the thread.
+    event.target?.addEventListener("touchend", endTouch, { once: true });
+    event.target?.addEventListener("touchcancel", endTouch, { once: true });
     touching = true;
     deferredStick = false;
     programmaticScrollUntil = 0;
@@ -1249,7 +1360,10 @@ threadEl.addEventListener(
 
     const dist = distanceFromBottom();
     if (pinnedToBottom) {
-      if ((delta < -1 && dist > 6) || (delta <= 0 && dist > UNPIN_DISTANCE_PX)) {
+      if (
+        (delta < -1 && dist > 6) ||
+        (delta <= 0 && dist > UNPIN_DISTANCE_PX)
+      ) {
         deferredStick = false;
         setPinned(false);
       }
@@ -1258,6 +1372,19 @@ threadEl.addEventListener(
     }
   },
   { passive: true },
+);
+
+// Opening a block at the bottom grows the thread below the reader. Following it
+// would scroll away what was just opened.
+threadEl.addEventListener(
+  "toggle",
+  (event) => {
+    if (!(event.target instanceof HTMLDetailsElement)) return;
+    const dist = distanceFromBottom();
+    if (event.target.open && dist > REPIN_DISTANCE_PX) setPinned(false);
+    else if (!event.target.open && dist <= REPIN_DISTANCE_PX) setPinned(true);
+  },
+  true,
 );
 
 function setPinned(next: boolean) {
@@ -1335,6 +1462,78 @@ let reconnectDelay = 1000;
 let wsSeq = 0;
 /** True between "attached" and the seed frame the server sends after it. */
 let seedPending = false;
+let lastMessageAt = 0;
+let connectStartedAt = 0;
+let checkingSession = false;
+/** The terminal that exited in front of the user. Nothing else is opened in its
+ *  place: what is typed next would go to a different project. */
+let exitedLeafId: number | null = null;
+/** Set while a reconnect still shows the conversation from before it. */
+let staleTranscriptTimer: number | null = null;
+
+function clearStaleTranscript() {
+  if (staleTranscriptTimer !== null) window.clearTimeout(staleTranscriptTimer);
+  staleTranscriptTimer = null;
+}
+
+/** A failed WebSocket upgrade never says why, so ask over HTTP whether it was
+ *  the login that expired. */
+async function checkSession() {
+  if (checkingSession) return;
+  checkingSession = true;
+  try {
+    const res = await fetch("/session", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (res.status === 401) {
+      persistDraft();
+      location.reload();
+    }
+  } catch {
+    // Unreachable: the reconnect loop keeps trying.
+  } finally {
+    checkingSession = false;
+  }
+}
+
+const DRAFT_KEY = "awei-work-draft";
+
+function persistDraft() {
+  try {
+    if (composerLeafId !== null && inputEl.value)
+      sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          leafId: composerLeafId,
+          cwd: knownSessions.find((s) => s.id === composerLeafId)?.cwd ?? null,
+          text: inputEl.value,
+        }),
+      );
+    else sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
+function restoreDraft(leafId: number) {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw || inputEl.value) return;
+    const saved = JSON.parse(raw) as {
+      leafId?: number;
+      cwd?: string | null;
+      text?: string;
+    };
+    const cwd = knownSessions.find((s) => s.id === leafId)?.cwd ?? null;
+    if (saved.leafId !== leafId || saved.cwd !== cwd || !saved.text) return;
+    sessionStorage.removeItem(DRAFT_KEY);
+    inputEl.value = saved.text;
+    autoGrow();
+  } catch {
+    // A damaged draft is not worth failing the attach for.
+  }
+}
 
 function setStatus(text: string, tone: "ok" | "err" | "warn" = "ok") {
   if (statusEl.textContent === text && statusEl.dataset.tone === tone) return;
@@ -1407,7 +1606,9 @@ function connect() {
   const mySeq = ++wsSeq;
   const previous = ws;
   const socket = new WebSocket(wsUrl);
+  let opened = false;
   ws = socket;
+  connectStartedAt = Date.now();
   attachedId = null;
   pendingAttachId = null;
   seedPending = false;
@@ -1417,12 +1618,14 @@ function connect() {
   socket.binaryType = "arraybuffer";
   socket.onopen = () => {
     if (mySeq !== wsSeq || ws !== socket) return;
+    opened = true;
+    lastMessageAt = Date.now();
     setStatus("已连接");
     reconnectDelay = 1000;
-    send({ list: true });
   };
   socket.onmessage = (ev) => {
     if (mySeq !== wsSeq || ws !== socket) return;
+    lastMessageAt = Date.now();
     if (typeof ev.data === "string") {
       let msg: unknown;
       try {
@@ -1456,23 +1659,76 @@ function connect() {
       socket.close();
     }
   };
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     if (mySeq !== wsSeq) return;
-    setStatus("已断开", "err");
-    finishSubmission(false, "连接中断，发送结果未确认，内容已保留");
-    finishSchedule(false, "连接中断，定时任务结果未确认，内容已保留");
-    workspaceRequest?.finish(false, "连接中断，操作结果未确认");
-    rememberDraft();
-    attachedId = null;
-    pendingAttachId = null;
-    clearOpeningRetry();
-    paintThinking();
+    connectionLost();
+    if (!opened || event.code === 1008) void checkSession();
     scheduleReconnect();
   };
   socket.onerror = () => {
     if (mySeq !== wsSeq) return;
     socket.close();
   };
+}
+
+function connectionLost() {
+  setStatus("已断开，正在重连", "err");
+  finishSubmission(false, "连接中断，发送结果未确认，内容已保留");
+  finishSchedule(false, "连接中断，定时任务结果未确认，内容已保留");
+  workspaceRequest?.finish(false, "连接中断，操作结果未确认");
+  rememberDraft();
+  attachedId = null;
+  pendingAttachId = null;
+  clearOpeningRetry();
+  clearStaleTranscript();
+  paintThinking();
+}
+
+function reconnectNow() {
+  if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  reconnectDelay = 1000;
+  connectionLost();
+  connect();
+}
+
+const STALE_LINK_MS = 12_000;
+const CONNECT_TIMEOUT_MS = 10_000;
+const RESUME_PROBE_MS = 4_000;
+
+/** A phone that slept or changed network can hold a socket that looks open and
+ *  carries nothing. Each `list` is answered, so silence means it is dead. */
+function checkLink() {
+  if (document.hidden) return;
+  const state = ws?.readyState;
+  if (state === WebSocket.OPEN) {
+    if (Date.now() - lastMessageAt > STALE_LINK_MS) reconnectNow();
+    else send({ list: true });
+  } else if (
+    state === WebSocket.CONNECTING &&
+    Date.now() - connectStartedAt > CONNECT_TIMEOUT_MS
+  )
+    reconnectNow();
+}
+
+function resumeLink() {
+  if (document.hidden) return;
+  if (ws?.readyState !== WebSocket.OPEN) {
+    if (
+      ws?.readyState !== WebSocket.CONNECTING ||
+      Date.now() - connectStartedAt > RESUME_PROBE_MS
+    )
+      reconnectNow();
+    return;
+  }
+  const socket = ws;
+  const since = Date.now();
+  lastMessageAt = since;
+  send({ list: true });
+  window.setTimeout(() => {
+    if (document.hidden || ws !== socket) return;
+    if (lastMessageAt <= since) reconnectNow();
+  }, RESUME_PROBE_MS);
 }
 
 function handleText(raw: unknown) {
@@ -1508,6 +1764,7 @@ function handleText(raw: unknown) {
       break;
     case "transcriptClear":
       if (attachedId === null || pendingAttachId !== null) break;
+      clearStaleTranscript();
       transcript = null;
       awaitingTranscript = [];
       render();
@@ -1519,19 +1776,26 @@ function handleText(raw: unknown) {
       mobileWorkspace.receiveSessions(sessions);
       paintTitle();
       const live = sessions.filter((s) => s.live);
-      emptyHint.hidden =
-        attachedId !== null || pendingAttachId !== null || live.length > 0;
-      const target =
-        pendingAttachId !== null
-          ? live.some((s) => s.id === pendingAttachId)
-            ? pendingAttachId
-            : null
-          : lastAttachedId !== null && live.some((s) => s.id === lastAttachedId)
-            ? lastAttachedId
-            : live.length > 0
-              ? (live.find((s) => s.active) ?? live[0]).id
-              : null;
-      if (attachedId === null && target !== null) attachTo(target);
+      if (pendingAttachId !== null) {
+        // Only while the desktop is still opening it. Attaching again during
+        // an ordinary attach would replay the seed twice.
+        if (
+          openingTimer !== null &&
+          live.some((s) => s.id === pendingAttachId)
+        ) {
+          clearOpeningRetry();
+          send({ attach: pendingAttachId });
+        }
+        emptyHint.hidden = true;
+        break;
+      }
+      if (attachedId !== null) {
+        emptyHint.hidden = true;
+        break;
+      }
+      const target = reattachTarget(live);
+      if (target !== null) attachTo(target);
+      emptyHint.hidden = target !== null || conv.turns.length > 0;
       break;
     }
     case "opening":
@@ -1547,9 +1811,26 @@ function handleText(raw: unknown) {
       clearOpeningRetry();
       openingRetries = 0;
       pendingAttachId = null;
-      if (typeof msg.id !== "number") break;
       attachedId = msg.id;
       lastAttachedId = msg.id;
+      exitedLeafId = null;
+      restoreDraft(msg.id);
+      clearStaleTranscript();
+      if (transcript && !msg.agent) {
+        transcript = null;
+        awaitingTranscript = [];
+      } else if (transcript) {
+        staleTranscriptTimer = window.setTimeout(() => {
+          staleTranscriptTimer = null;
+          transcript = null;
+          awaitingTranscript = [];
+          render();
+        }, 5_000);
+      }
+      if (composerLeafId === null) {
+        composerLeafId = msg.id;
+        paintAttachments();
+      }
       mobileWorkspace.syncSelection();
       conv.setAgent(typeof msg.agent === "string" ? msg.agent : null);
       // Parse at the grid the stream is actually laid out against (the
@@ -1573,13 +1854,14 @@ function handleText(raw: unknown) {
       if (attachedId === null || pendingAttachId !== null) break;
       if (!isTranscriptMsg(raw)) break;
       const next = raw;
+      clearStaleTranscript();
       const sessionChanged =
         transcript !== null && transcript.session_id !== next.session_id;
       transcript = next;
       conv.setAgent(next.source);
       awaitingTranscript = sessionChanged
         ? []
-        : awaitingTranscript.filter((a) => !transcriptRecorded(next, a));
+        : settleAwaiting(next, awaitingTranscript);
       if (sessionChanged) setPinned(true);
       render();
       // A running turn's elapsed time has to advance between polls.
@@ -1608,18 +1890,32 @@ function handleText(raw: unknown) {
       finishSchedule(false, "终端已退出，定时任务结果未确认，内容已保留");
       // The agent went with the shell; its transcript is no longer what this
       // session shows.
-      if (attachedId === msg.id) transcript = null;
-      toast(`会话 #${msg.id} 已退出 (${msg.code})`);
-      conv.note(`会话 #${msg.id} 已退出 (${msg.code})`);
       if (attachedId === msg.id) {
-        attachedId = null;
-        lastAttachedId = null;
+        transcript = null;
+        awaitingTranscript = [];
       }
+      toast("终端已退出，可从顶部重新选择项目");
+      conv.note(
+        msg.code === 0 ? "终端已退出" : `终端已退出，退出码 ${msg.code}`,
+      );
+      if (attachedId === msg.id) attachedId = null;
       if (pendingAttachId === msg.id) pendingAttachId = null;
+      exitedLeafId = msg.id ?? null;
+      setStatus("终端已退出", "warn");
+      paintThinking();
       mobileWorkspace.syncSelection();
       break;
     case "error":
-      toast(msg.message || "错误");
+      toast(serverMessage(msg.message) || "操作失败，请重试");
+      if (
+        msg.message === "session already exited" &&
+        pendingAttachId !== null
+      ) {
+        exitedLeafId = pendingAttachId;
+        pendingAttachId = null;
+        clearOpeningRetry();
+        setStatus("终端已退出", "warn");
+      }
       if (msg.message === "output too fast, resubscribe") {
         finishSubmission(false, "连接过载，发送结果未确认，内容已保留");
         finishSchedule(false, "连接过载，定时任务结果未确认，内容已保留");
@@ -1642,6 +1938,25 @@ function scheduleReconnect() {
   reconnectDelay = Math.min(reconnectDelay * 2, 15000);
 }
 
+/** Which terminal to open without being asked: the one this page was on, or
+ *  the desktop's current one as long as nothing typed here is waiting for a
+ *  terminal that is gone. */
+function reattachTarget(live: readonly SessionInfo[]): number | null {
+  const previous = exitedLeafId ?? lastAttachedId;
+  if (previous !== null && live.some((s) => s.id === previous)) return previous;
+  if (exitedLeafId !== null) return null;
+  if (
+    lastAttachedId !== null &&
+    (inputEl.value.trim() !== "" || currentAttachments().length > 0)
+  ) {
+    setStatus("原终端已关闭，请重新选择", "warn");
+    return null;
+  }
+  return (live.find((s) => s.active) ?? live[0])?.id ?? null;
+}
+
+const OPENING_POLL_MS = 1000;
+const OPENING_MAX_POLLS = 25;
 let openingRetries = 0;
 let openingTimer: number | null = null;
 function clearOpeningRetry() {
@@ -1650,18 +1965,26 @@ function clearOpeningRetry() {
 }
 function scheduleOpeningRetry(id: number) {
   if (pendingAttachId !== id || openingTimer !== null) return;
-  if (openingRetries >= 3) {
+  if (openingRetries >= OPENING_MAX_POLLS) {
     openingRetries = 0;
     pendingAttachId = null;
-    setStatus("无法连接该终端", "err");
+    exitedLeafId = id;
+    setStatus("无法打开终端", "err");
+    toast("终端未能启动，请在桌面检查后重试");
     return;
   }
   openingRetries++;
-  setStatus(`正在打开会话 #${id}…`, "warn");
+  setStatus("正在打开终端…", "warn");
   openingTimer = window.setTimeout(() => {
     openingTimer = null;
-    if (pendingAttachId === id) send({ attach: id });
-  }, 1500);
+    if (pendingAttachId !== id) return;
+    // Each attach asks the desktop to activate the tab, so mostly just poll.
+    if (openingRetries % 8 === 0) send({ attach: id });
+    else {
+      send({ list: true });
+      scheduleOpeningRetry(id);
+    }
+  }, OPENING_POLL_MS);
 }
 
 function rememberDraft() {
@@ -1683,6 +2006,7 @@ function attachTo(id: number): boolean {
     composerLeafId = id;
     inputEl.value = projectDrafts.get(id) ?? "";
     autoGrow();
+    paintAttachments();
   }
   resetSendFeedback();
   if (pendingAttachId !== id) {
@@ -1692,10 +2016,15 @@ function attachTo(id: number): boolean {
   pendingAttachId = id;
   emptyHint.hidden = true;
   seedPending = false;
-  transcript = null;
-  awaitingTranscript = [];
+  clearStaleTranscript();
+  // Coming back to the same terminal keeps the conversation and the reading
+  // position on screen until the server's copy replaces it.
+  if (id !== lastAttachedId || exitedLeafId === id) {
+    transcript = null;
+    awaitingTranscript = [];
+    setPinned(true);
+  }
   lastSeen.clear();
-  setPinned(true);
   // The server seeds from a different terminal's buffer: start the
   // conversation over rather than splicing it onto the old one.
   conv.reset();
@@ -1707,6 +2036,295 @@ function attachTo(id: number): boolean {
   // this viewer will not claim the size.
   send({ attach: id });
   return true;
+}
+
+// ── Image attachments ────────────────────────────────────────────────────
+const DIRECT_IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/bmp",
+  "image/avif",
+]);
+const EXT_TO_IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  avif: "image/avif",
+};
+const SAFE_IMAGE_PATH = /^[A-Za-z0-9_@%+=:,./\\-]+$/;
+
+function quoteImagePath(path: string): string {
+  return SAFE_IMAGE_PATH.test(path) ? path : JSON.stringify(path);
+}
+
+function composeSubmitText(draftText: string, imagePaths: string[]): string {
+  if (imagePaths.length === 0) return draftText;
+  const prefix = imagePaths.map(quoteImagePath).join(" ");
+  return draftText.trim() === "" ? prefix : `${prefix} ${draftText}`;
+}
+
+function currentAttachments(): ImageAttachment[] {
+  if (composerLeafId === null) return [];
+  return projectAttachments.get(composerLeafId) ?? [];
+}
+
+function paintAttachments() {
+  const leafId = composerLeafId;
+  const list = leafId === null ? [] : (projectAttachments.get(leafId) ?? []);
+  attachmentsEl.hidden = list.length === 0;
+  if (list.length === 0 || leafId === null) {
+    attachmentsEl.replaceChildren();
+    return;
+  }
+  patchChildren(
+    attachmentsEl,
+    list.map((att) => {
+      const chip = document.createElement("div");
+      chip.className = att.uploading ? "attach-chip uploading" : "attach-chip";
+      chip.dataset.key = att.id;
+
+      const img = document.createElement("img");
+      img.className = "attach-thumb";
+      img.src = att.previewUrl;
+      img.alt = att.name || "已上传图片";
+      chip.appendChild(img);
+
+      if (att.uploading) {
+        const busy = document.createElement("span");
+        busy.className = "attach-busy";
+        busy.setAttribute("aria-label", "上传中");
+        chip.appendChild(busy);
+      }
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "attach-remove";
+      remove.dataset.key = att.id;
+      remove.textContent = "✕";
+      remove.setAttribute("aria-label", "移除图片");
+      remove.addEventListener("pointerdown", keepInputFocus);
+      remove.addEventListener("mousedown", keepInputFocus);
+      remove.addEventListener("click", () => removeAttachment(leafId, att.id));
+      chip.appendChild(remove);
+      return chip;
+    }),
+  );
+  if (pinnedToBottom && !touching) scrollToBottom();
+}
+
+function removeAttachment(leafId: number, id: string) {
+  removeAttachments(leafId, [id]);
+}
+
+function removeAttachments(leafId: number, ids: readonly string[]) {
+  const list = projectAttachments.get(leafId);
+  if (!list || ids.length === 0) return;
+  const drop = new Set(ids);
+  const kept: ImageAttachment[] = [];
+  for (const item of list) {
+    if (drop.has(item.id)) {
+      URL.revokeObjectURL(item.previewUrl);
+    } else {
+      kept.push(item);
+    }
+  }
+  if (kept.length === 0) projectAttachments.delete(leafId);
+  else projectAttachments.set(leafId, kept);
+  if (composerLeafId === leafId) paintAttachments();
+}
+
+function resolveDirectImageMime(file: File): string | null {
+  const raw = (file.type || "").split(";")[0].trim().toLowerCase();
+  if (raw === "image/jpg") return "image/jpeg";
+  if (DIRECT_IMAGE_MIMES.has(raw)) return raw;
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return EXT_TO_IMAGE_MIME[ext] ?? null;
+}
+
+async function transcodeImageToJpeg(file: File): Promise<Blob> {
+  let width = 0;
+  let height = 0;
+  let draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  let release = () => {};
+
+  if (typeof createImageBitmap === "function") {
+    const bitmap = await createImageBitmap(file);
+    width = bitmap.width;
+    height = bitmap.height;
+    draw = (ctx, w, h) => ctx.drawImage(bitmap, 0, 0, w, h);
+    release = () => bitmap.close();
+  } else {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("decode failed"));
+        el.src = url;
+      });
+      width = img.naturalWidth;
+      height = img.naturalHeight;
+      draw = (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  try {
+    if (width <= 0 || height <= 0) throw new Error("empty image");
+    const maxEdge = 2048;
+    const scale = Math.min(1, maxEdge / Math.max(width, height));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas unavailable");
+    draw(ctx, targetW, targetH);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.9),
+    );
+    if (!blob) throw new Error("encode failed");
+    return blob;
+  } finally {
+    release();
+  }
+}
+
+async function prepareImageUpload(
+  file: File,
+): Promise<{ blob: Blob; mime: string }> {
+  const directMime = resolveDirectImageMime(file);
+  if (directMime && file.size <= MAX_IMAGE_BYTES) {
+    return { blob: file, mime: directMime };
+  }
+  try {
+    const blob = await transcodeImageToJpeg(file);
+    return { blob, mime: "image/jpeg" };
+  } catch {
+    if (!directMime) throw new Error("暂不支持该图片格式");
+    throw new Error("图片超过 32 MB 上限");
+  }
+}
+
+function formatUploadError(status: number, serverError?: string): string {
+  if (status === 401) return "登录已过期，请刷新页面重新登录";
+  if (status === 413) return "图片超过 32 MB 上限";
+  if (status === 415) return "暂不支持该图片格式";
+  if (status === 429) return "同时上传的图片过多，请稍后重试";
+  if (status === 408) return "图片上传超时，请检查网络后重试";
+  if (serverError === "empty image") return "图片内容为空";
+  return "图片上传失败，请重试";
+}
+
+/** Under the server's own limit, so a second phone still gets a slot. */
+const MAX_PARALLEL_UPLOADS = 2;
+let activeUploads = 0;
+const uploadQueue: Array<() => Promise<void>> = [];
+
+function pumpUploads() {
+  while (activeUploads < MAX_PARALLEL_UPLOADS) {
+    const next = uploadQueue.shift();
+    if (!next) return;
+    activeUploads++;
+    void next().finally(() => {
+      activeUploads--;
+      pumpUploads();
+    });
+  }
+}
+
+async function uploadSingleImage(
+  leafId: number,
+  att: ImageAttachment,
+  file: File,
+) {
+  const wanted = () =>
+    projectAttachments.get(leafId)?.some((item) => item.id === att.id);
+  if (!wanted()) return;
+  try {
+    const { blob, mime } = await prepareImageUpload(file);
+    if (!wanted()) return;
+    if (blob.size === 0) throw new Error("图片内容为空");
+    if (blob.size > MAX_IMAGE_BYTES) throw new Error("图片超过 32 MB 上限");
+    const res = await fetch("/upload", {
+      method: "POST",
+      body: blob,
+      headers: {
+        "Content-Type": mime,
+        "X-Image-Mime": mime,
+      },
+      credentials: "same-origin",
+    }).catch(() => {
+      throw new Error("网络中断，图片未上传，请重试");
+    });
+    if (res.status === 401) void checkSession();
+    let payload: { path?: string; error?: string } = {};
+    try {
+      payload = (await res.json()) as { path?: string; error?: string };
+    } catch {
+      // Non-JSON response body
+    }
+    if (!res.ok || typeof payload.path !== "string" || !payload.path) {
+      throw new Error(formatUploadError(res.status, payload.error));
+    }
+    const list = projectAttachments.get(leafId);
+    const current = list?.find((item) => item.id === att.id);
+    if (!current) return;
+    current.path = payload.path;
+    current.uploading = false;
+    if (composerLeafId === leafId) paintAttachments();
+  } catch (err) {
+    if (!wanted()) return;
+    removeAttachment(leafId, att.id);
+    const msg =
+      err instanceof Error && err.message ? err.message : "图片上传失败";
+    toast(msg);
+  }
+}
+
+function uploadImageFiles(files: readonly File[]) {
+  if (files.length === 0) return;
+  const leafId = composerLeafId ?? attachedId;
+  if (leafId === null) {
+    toast("请先连接终端后再上传图片");
+    return;
+  }
+  const existing = projectAttachments.get(leafId) ?? [];
+  const remaining = MAX_ATTACHMENTS - existing.length;
+  if (remaining <= 0) {
+    toast(`单次最多附加 ${MAX_ATTACHMENTS} 张图片`);
+    return;
+  }
+  const accepted = files.slice(0, remaining);
+  if (files.length > remaining) {
+    toast(`单次最多附加 ${MAX_ATTACHMENTS} 张图片，已选取前 ${remaining} 张`);
+  }
+  const nextList = [...existing];
+  const created: Array<{ att: ImageAttachment; file: File }> = [];
+  for (const file of accepted) {
+    const att: ImageAttachment = {
+      id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      name: file.name || "image",
+      previewUrl: URL.createObjectURL(file),
+      path: null,
+      uploading: true,
+    };
+    nextList.push(att);
+    created.push({ att, file });
+  }
+  projectAttachments.set(leafId, nextList);
+  if (composerLeafId === leafId) paintAttachments();
+  for (const { att, file } of created) {
+    uploadQueue.push(() => uploadSingleImage(leafId, att, file));
+  }
+  pumpUploads();
 }
 
 // ── Input ────────────────────────────────────────────────────────────────
@@ -1732,11 +2350,19 @@ function writePty(data: string) {
 
 function submit() {
   if (pendingSubmission !== null) return;
-  const text = inputEl.value;
+  const attachments = currentAttachments();
+  if (attachments.some((item) => item.uploading)) {
+    toast("图片仍在上传，请稍候");
+    return;
+  }
+  const readyAttachments = attachments.filter(
+    (item): item is ImageAttachment & { path: string } => item.path !== null,
+  );
+  const draftText = inputEl.value;
   // An empty Enter is not an empty message. It accepts a default, confirms
   // a prompt, steps past a pager. Send the newline on its own and record
   // nothing - there is nothing anyone said.
-  if (text.trim() === "") {
+  if (draftText.trim() === "" && readyAttachments.length === 0) {
     writePty("\r");
     followToBottom();
     return;
@@ -1745,6 +2371,10 @@ function submit() {
     toast("没有已连接的终端，内容已保留");
     return;
   }
+  const text = composeSubmitText(
+    draftText,
+    readyAttachments.map((item) => item.path),
+  );
   if (new TextEncoder().encode(text).length > 64 * 1024) {
     toast("消息超过 64 KB，请缩短后发送");
     return;
@@ -1768,6 +2398,8 @@ function submit() {
   pendingSubmission = {
     id,
     text,
+    draftText,
+    attachmentIds: readyAttachments.map((item) => item.id),
     leafId: attachedId,
     afterId: transcript ? lastUserId(transcript) : null,
   };
@@ -1791,6 +2423,35 @@ function autoGrow() {
 }
 
 inputEl.addEventListener("input", autoGrow);
+inputEl.addEventListener("paste", (event) => {
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  const images: File[] = [];
+  for (const item of Array.from(items)) {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+    const file = item.getAsFile();
+    if (file) images.push(file);
+  }
+  if (images.length === 0) return;
+  event.preventDefault();
+  uploadImageFiles(images);
+});
+imageButton.addEventListener("click", () => {
+  if ((composerLeafId ?? attachedId) === null) {
+    toast("请先连接终端后再上传图片");
+    return;
+  }
+  if (currentAttachments().length >= MAX_ATTACHMENTS) {
+    toast(`单次最多附加 ${MAX_ATTACHMENTS} 张图片`);
+    return;
+  }
+  imageInputEl.click();
+});
+imageInputEl.addEventListener("change", () => {
+  const files = Array.from(imageInputEl.files ?? []);
+  imageInputEl.value = "";
+  uploadImageFiles(files);
+});
 inputEl.addEventListener("keydown", (e) => {
   if (
     e.key === "Enter" &&
@@ -1923,12 +2584,13 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {
 
 // Keep the session list fresh while visible: the desktop opens and closes
 // terminals without the phone being told.
-window.setInterval(() => {
-  if (!document.hidden) send({ list: true });
-}, 5000);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) send({ list: true });
+window.setInterval(checkLink, 5000);
+document.addEventListener("visibilitychange", resumeLink);
+window.addEventListener("online", resumeLink);
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) resumeLink();
 });
+window.addEventListener("pagehide", persistDraft);
 
 // ── Boot ─────────────────────────────────────────────────────────────────
 connect();

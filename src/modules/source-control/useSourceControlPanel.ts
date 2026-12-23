@@ -12,6 +12,8 @@ import {
   invalidateRepoDiffs,
   workingDiffKey,
 } from "@/modules/editor/lib/diffCache";
+import { folderStagePlan } from "@/modules/source-control/lib/folderStage";
+import { useCommitMessageDraft } from "@/modules/source-control/useCommitMessageDraft";
 import {
   currentWorkspaceScopeKey,
   LOCAL_WORKSPACE,
@@ -19,8 +21,6 @@ import {
   workspaceScopeKey,
 } from "@/modules/workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { folderStagePlan } from "@/modules/source-control/lib/folderStage";
-import { useCommitMessageDraft } from "@/modules/source-control/useCommitMessageDraft";
 import type { PushPlan } from "./useMultiRepoSourceControl";
 import { type RepoStatusEntry, repoDisplayName } from "./useRepoStatuses";
 import type { SourceControlSummary } from "./useSourceControl";
@@ -294,6 +294,20 @@ function optimisticUnstage(
   }
   if (!changed) return status;
   return { ...status, changedFiles: next };
+}
+
+/** A staged rename is two index entries; resetting only the new path would
+ * leave the old one staged as a deletion. */
+function withRenameSources(
+  status: GitStatusSnapshot | null | undefined,
+  paths: Iterable<string>,
+): string[] {
+  const out = new Set(paths);
+  for (const file of status?.changedFiles ?? []) {
+    if (file.indexStatus === "R" && file.originalPath && out.has(file.path))
+      out.add(file.originalPath);
+  }
+  return [...out];
 }
 
 function optimisticDiscard(
@@ -824,6 +838,21 @@ export function useSourceControlPanel(
     ],
   );
 
+  const unstagePaths = useCallback(
+    (root: string, paths: Iterable<string>) =>
+      native.gitUnstage(
+        root,
+        withRenameSources(
+          root === repo?.repoRoot
+            ? status
+            : repoStatusEntries.find((entry) => entry.repoRoot === root)
+                ?.status,
+          paths,
+        ),
+      ),
+    [native, repo, status, repoStatusEntries],
+  );
+
   const stageEntry = useCallback(
     async (entry: SourceControlEntry) => {
       if (!repo) return;
@@ -845,11 +874,11 @@ export function useSourceControlPanel(
       await runMutation(
         `unstage:${entry.path}`,
         (s) => optimisticUnstage(s, paths),
-        () => native.gitUnstage(repo.repoRoot, [entry.path]),
+        () => unstagePaths(repo.repoRoot, [entry.path]),
         [entry.path],
       );
     },
-    [repo, runMutation, native],
+    [repo, runMutation, unstagePaths],
   );
 
   const requestDiscardEntry = useCallback(
@@ -955,7 +984,7 @@ export function useSourceControlPanel(
         await runMutation(
           `unstage:all:${group.repoRoot}`,
           (s) => optimisticUnstage(s, paths),
-          () => native.gitUnstage(group.repoRoot, [...paths]),
+          () => unstagePaths(group.repoRoot, paths),
           [...paths],
           group.repoRoot,
         );
@@ -967,10 +996,10 @@ export function useSourceControlPanel(
     await runMutation(
       "unstage:all",
       (s) => optimisticUnstage(s, paths),
-      () => native.gitUnstage(repo.repoRoot, [...paths]),
+      () => unstagePaths(repo.repoRoot, paths),
       [...paths],
     );
-  }, [multiRepo, repo, repoGroups, runMutation, stagedEntries, native]);
+  }, [multiRepo, repo, repoGroups, runMutation, stagedEntries, unstagePaths]);
 
   const selectFile = useCallback(
     async (entry: SourceControlFileEntry) => {
@@ -1012,7 +1041,7 @@ export function useSourceControlPanel(
         await runMutation(
           `unstage:${entry.key}`,
           (s) => optimisticUnstage(s, paths),
-          () => native.gitUnstage(root, [entry.path]),
+          () => unstagePaths(root, [entry.path]),
           [entry.path],
           root,
         );
@@ -1026,7 +1055,7 @@ export function useSourceControlPanel(
         );
       }
     },
-    [repo, runMutation, native],
+    [repo, runMutation, native, unstagePaths],
   );
 
   const toggleAll = useCallback(async () => {
@@ -1050,13 +1079,13 @@ export function useSourceControlPanel(
             : optimisticStage(status, paths),
         () =>
           unstage
-            ? native.gitUnstage(root, [...paths])
+            ? unstagePaths(root, paths)
             : native.gitStage(root, [...paths]),
         [...paths],
         root,
       );
     },
-    [fileEntries, repo, runMutation, native],
+    [fileEntries, repo, runMutation, native, unstagePaths],
   );
 
   const requestDiscardFile = useCallback(

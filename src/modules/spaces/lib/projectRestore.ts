@@ -105,6 +105,7 @@ export function prepareProjectRestore(tabs: Tab[]): Tab[] {
 export function mergeProjectAgentSnapshot(
   tabs: Tab[],
   captured: readonly Tab[],
+  runningIds?: ReadonlySet<number>,
 ): Tab[] {
   const byId = new Map(captured.map((tab) => [tab.id, tab]));
   let changed = false;
@@ -114,6 +115,7 @@ export function mergeProjectAgentSnapshot(
       tab.kind !== "terminal" ||
       tab.private ||
       tab.parked ||
+      (runningIds && !runningIds.has(tab.id)) ||
       snapshot?.kind !== "terminal" ||
       tab.paneTree !== snapshot.paneTree ||
       tab.spaceId !== snapshot.spaceId ||

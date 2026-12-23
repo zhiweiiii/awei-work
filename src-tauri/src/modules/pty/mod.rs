@@ -409,10 +409,9 @@ pub fn pty_close(state: tauri::State<PtyState>, id: u32) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_has_foreground_process(state: tauri::State<PtyState>, id: u32) -> Result<bool, String> {
-    let sessions = state.sessions.read().unwrap();
-    let session = sessions.get(&id).ok_or_else(|| {
+    let session = state.web_get(id).ok_or_else(|| {
         log::warn!("pty_has_foreground_process: unknown session id={id}");
         "no session".to_string()
     })?;
@@ -426,10 +425,9 @@ pub fn pty_has_foreground_process(state: tauri::State<PtyState>, id: u32) -> Res
 // Foreground-only check for the renderer hibernation path: true while a job
 // owns the tty (tcgetpgrp != shell pgid). Stricter and cheaper than
 // pty_has_foreground_process, which counts background children too.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_has_foreground_job(state: tauri::State<PtyState>, id: u32) -> Result<bool, String> {
-    let sessions = state.sessions.read().unwrap();
-    let session = sessions.get(&id).ok_or_else(|| {
+    let session = state.web_get(id).ok_or_else(|| {
         log::warn!("pty_has_foreground_job: unknown session id={id}");
         "no session".to_string()
     })?;

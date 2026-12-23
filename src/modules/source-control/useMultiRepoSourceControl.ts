@@ -12,6 +12,7 @@ import {
   workspaceScopeKey,
 } from "@/modules/workspace";
 import { errorToast } from "@/lib/errorToast";
+import { pathIdentity } from "@/lib/pathIdentity";
 import { toast } from "sonner";
 import {
   isRejectedPushError,
@@ -57,6 +58,8 @@ export type RepoSyncPhase =
   | { kind: "fetching" }
   | { kind: "pulling"; commits: number }
   | { kind: "pulled"; commits: number }
+  | { kind: "pushing"; commits: number }
+  | { kind: "pushed"; commits: number }
   | { kind: "up-to-date" }
   | { kind: "no-upstream" }
   | { kind: "diverged" }
@@ -291,10 +294,10 @@ export function useMultiRepoSourceControl(
     }
     // Find the repo that contains the current context path.
     if (contextPath) {
-      const normalized = contextPath.replace(/\\/g, "/");
+      const normalized = pathIdentity(contextPath);
       const match = repos
         .filter((r) => {
-          const root = r.repoRoot.replace(/\\/g, "/").replace(/\/$/, "");
+          const root = pathIdentity(r.repoRoot);
           return normalized === root || normalized.startsWith(`${root}/`);
         })
         .sort((a, b) => b.repoRoot.length - a.repoRoot.length)[0];
@@ -658,11 +661,11 @@ export function useMultiRepoSourceControl(
       // serialised and the progress list truthful.
       for (const entry of plan.entries) {
         ensureCurrent();
-        setPhase(entry.repoRoot, { kind: "pulling", commits: entry.ahead });
+        setPhase(entry.repoRoot, { kind: "pushing", commits: entry.ahead });
         try {
           await validatePushEntry(entry);
           await native.gitPush(entry.repoRoot);
-          setPhase(entry.repoRoot, { kind: "pulled", commits: entry.ahead });
+          setPhase(entry.repoRoot, { kind: "pushed", commits: entry.ahead });
         } catch (error) {
           setPhase(entry.repoRoot, {
             kind: "failed",
@@ -733,7 +736,7 @@ export function useMultiRepoSourceControl(
           });
           continue;
         }
-        setPhase(entry.repoRoot, { kind: "pulling", commits: entry.ahead });
+        setPhase(entry.repoRoot, { kind: "pushing", commits: entry.ahead });
         try {
           await validatePushEntry(entry);
           await native.gitPushAdvanced(entry.repoRoot, {
@@ -741,7 +744,7 @@ export function useMultiRepoSourceControl(
             noVerify: options.noVerify,
             tags: pushTagsValue(options.tags),
           });
-          setPhase(entry.repoRoot, { kind: "pulled", commits: entry.ahead });
+          setPhase(entry.repoRoot, { kind: "pushed", commits: entry.ahead });
         } catch (error) {
           const message = typeof error === "string" ? error : String(error);
           failed.push({ repoRoot: entry.repoRoot, error: message });

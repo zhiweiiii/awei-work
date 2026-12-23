@@ -44,7 +44,7 @@ export function dirname(path: string): string {
 }
 
 function validEntryName(name: string): boolean {
-  return name !== "." && name !== ".." && !/[\\/\x00-\x1f]/.test(name);
+  return name !== "." && name !== ".." && !/[\\/<>:"|?*\x00-\x1f]/.test(name);
 }
 
 const EXPANSION_CACHE_LIMIT = 8;
@@ -442,7 +442,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return true;
       }
       if (!validEntryName(trimmed)) {
-        toast.error("Enter a filename, not a path");
+        toast.error("名称不能包含 \\ / : * ? \" < > |");
         return false;
       }
       const epoch = scopeRef.current.epoch;
@@ -484,7 +484,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return true;
       }
       if (!validEntryName(trimmed)) {
-        toast.error("Enter a filename, not a path");
+        toast.error("名称不能包含 \\ / : * ? \" < > |");
         return false;
       }
       const epoch = scopeRef.current.epoch;

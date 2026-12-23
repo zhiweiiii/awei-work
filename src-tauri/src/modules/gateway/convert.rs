@@ -227,14 +227,28 @@ fn push_openai_messages(role: &str, content: Option<&Value>, out: &mut Vec<Value
                     "arguments": stable_json(block.get("input").unwrap_or(&json!({}))),
                 }
             })),
-            "tool_result" => out.push(json!({
-                "role": "tool",
-                "tool_call_id": block
-                    .get("tool_use_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                "content": tool_result_text(block.get("content")),
-            })),
+            "tool_result" => {
+                out.push(json!({
+                    "role": "tool",
+                    "tool_call_id": block
+                        .get("tool_use_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    "content": tool_result_text(block.get("content")),
+                }));
+                // A tool message cannot carry an image, so it rides in the user
+                // message that follows the results.
+                if let Some(items) = block.get("content").and_then(Value::as_array) {
+                    parts.extend(
+                        items
+                            .iter()
+                            .filter(|item| {
+                                item.get("type").and_then(Value::as_str) == Some("image")
+                            })
+                            .filter_map(image_to_openai),
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -272,7 +286,12 @@ fn tool_result_text(content: Option<&Value>) -> String {
                 .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
                 .filter_map(|block| block.get("text").and_then(Value::as_str))
                 .collect();
-            if parts.is_empty() {
+            let has_image = blocks
+                .iter()
+                .any(|block| block.get("type").and_then(Value::as_str) == Some("image"));
+            if parts.is_empty() && has_image {
+                "[image attached below]".to_string()
+            } else if parts.is_empty() {
                 stable_json(&Value::Array(blocks.clone()))
             } else {
                 parts.join("\n")

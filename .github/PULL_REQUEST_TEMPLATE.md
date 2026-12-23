@@ -19,7 +19,7 @@ PR 标题遵循 Conventional Commits，它会成为 squash 提交的信息。
 - [ ] `pnpm lint` 干净
 - [ ] `pnpm check-types` 干净
 - [ ] （改了 `src-tauri/`）`cargo clippy --all-targets --locked -- -D warnings` 干净
-- [ ] （改了 `src/web/`）`node scripts/web-synthetic-test.mjs` 全过
+- [ ] （改了 `src/web/`）`pnpm build:web` 已重新生成 `src-tauri/web.html`，并在浏览器实际操作过
 - [ ] （改了 `#[tauri::command]` 签名）在下面点出来，前端调用方要同步改
 - [ ] 在 `pnpm tauri dev` 里手工试过受影响的功能
 - [ ] 测过的 shell（如果相关）：<!-- pwsh / powershell / cmd / WSL -->

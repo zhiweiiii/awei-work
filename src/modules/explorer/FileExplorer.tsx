@@ -454,9 +454,11 @@ export const FileExplorer = memo(
     const locateActiveFile = useCallback(() => {
       if (!rootPath || !activeFilePath) return;
       setView("files");
-      const target = activeFilePath.replace(/\\/g, "/");
-      const root = rootPath.replace(/\\/g, "/");
-      if (target === root || !target.startsWith(`${root}/`)) return;
+      const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
+      if (!pathIdentity(activeFilePath).startsWith(`${pathIdentity(root)}/`))
+        return;
+      // Tree rows are keyed under the root's own spelling, drive case included.
+      const target = root + activeFilePath.slice(root.length).replace(/\\/g, "/");
       // Expand every ancestor dir from the root down to the file's parent so
       // the file row actually exists in the tree, then select + reveal it.
       const parts = target.slice(root.length + 1).split("/");

@@ -88,6 +88,9 @@ export type GitLogEntry = {
   filesChanged: number;
   insertions: number;
   deletions: number;
+  /** The file's name in this commit; only present in file history. */
+  path?: string;
+  originalPath?: string;
 };
 
 export type GitCommitFileChange = {

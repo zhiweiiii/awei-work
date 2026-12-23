@@ -204,7 +204,7 @@ pub struct Transcript {
 
 impl Transcript {
     pub fn last_user_message_at(&self) -> Option<i64> {
-        if matches!(self.source, "codex" | "agy") {
+        if matches!(self.source, "claude" | "codex" | "agy") {
             return self.prompt_at;
         }
         self.messages

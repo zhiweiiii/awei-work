@@ -15,7 +15,8 @@ use crate::modules::git::types::{
     GitFetchResult, GitLogEntry, GitLogFilterOptions, GitMergeResult, GitMultiRepoEntry, GitOutput,
     GitPanelSnapshot, GitPreCommitChecksResult, GitPushOptions, GitPushResult, GitRebaseResult,
     GitRemoteEntry, GitRepoHead, GitRepoInfo, GitStatusSnapshot, GitTagCreateOptions,
-    GitWorkspaceSnapshot, TextSource, DEFAULT_TIMEOUT_SECS, NETWORK_TIMEOUT_SECS,
+    GitWorkspaceSnapshot, TextSource, DEFAULT_TIMEOUT_SECS, MUTATION_TIMEOUT_SECS,
+    NETWORK_TIMEOUT_SECS,
 };
 use crate::modules::git::utils::{
     authorized_repo_root, canonical_dir, resolve_within_repo, split_upstream, ResolvedGitDirectory,
@@ -186,8 +187,8 @@ fn status_inner(repo_root: &ResolvedGitDirectory) -> Result<GitStatusSnapshot> {
     )?;
     ensure_success(&output, "git status failed")?;
 
-    let stdout = std::str::from_utf8(&output.stdout).unwrap_or("");
-    let parsed = parse_porcelain_v2(stdout);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed = parse_porcelain_v2(&stdout);
 
     Ok(GitStatusSnapshot {
         repo_root: repo_root.git_path.clone(),
@@ -325,7 +326,7 @@ pub fn stage(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         args,
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git add failed")
 }
@@ -350,7 +351,7 @@ pub fn unstage(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         reset_args,
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     if output.exit_code == Some(0) {
         return Ok(());
@@ -366,7 +367,7 @@ pub fn unstage(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         rm_args,
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git rm --cached failed")
 }
@@ -411,7 +412,7 @@ pub fn discard(
             &repo_root.workspace,
             Some(&repo_root.git_path),
             args,
-            DEFAULT_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?;
         ensure_success(&output, "git restore failed")?;
     }
@@ -425,7 +426,7 @@ pub fn discard(
             &repo_root.workspace,
             Some(&repo_root.git_path),
             args,
-            DEFAULT_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?;
         ensure_success(&output, "git clean failed")?;
     }
@@ -450,7 +451,7 @@ pub fn commit(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         [OsStr::new("commit"), OsStr::new("-m"), OsStr::new(trimmed)],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     if output.exit_code != Some(0) && nothing_to_commit(&output) {
         return Err(GitError::command("git commit", "nothing staged"));
@@ -505,7 +506,7 @@ pub fn push(
             &repo_root.workspace,
             Some(&repo_root.git_path),
             ["push", remote, &format!("HEAD:{branch}")],
-            NETWORK_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?,
         // An upstream without a remote is a local tracking branch; git's own
         // inference is the only thing that can resolve it.
@@ -513,7 +514,7 @@ pub fn push(
             &repo_root.workspace,
             Some(&repo_root.git_path),
             ["push"],
-            NETWORK_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?,
     };
     ensure_success(&output, "git push failed")?;
@@ -583,8 +584,8 @@ fn run_log_entries(output: GitOutput) -> Result<Vec<GitLogEntry>> {
         }
         return ensure_success(&output, "git log failed").map(|_| Vec::new());
     }
-    let stdout = std::str::from_utf8(&output.stdout).unwrap_or("");
-    Ok(parse_log_stdout(stdout, 0))
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_log_stdout(&stdout, 0))
 }
 
 fn parse_log_stdout(stdout: &str, capacity: usize) -> Vec<GitLogEntry> {
@@ -628,10 +629,21 @@ fn parse_log_stdout(stdout: &str, capacity: usize) -> Vec<GitLogEntry> {
                 files_changed: 0,
                 insertions: 0,
                 deletions: 0,
+                path: None,
+                original_path: None,
             });
             continue;
         }
         if let Some(current) = entries.last_mut() {
+            if line.starts_with(':') {
+                let mut paths = line.split('\t').skip(1).map(str::to_string);
+                let first = paths.next();
+                (current.original_path, current.path) = match paths.next() {
+                    Some(renamed) => (first, Some(renamed)),
+                    None => (None, first),
+                };
+                continue;
+            }
             if line.contains("file changed") || line.contains("files changed") {
                 let (files, ins, del) = parse_shortstat(line);
                 current.files_changed = files;
@@ -886,7 +898,7 @@ fn is_remote_name_char(c: char) -> bool {
 }
 
 fn parse_diff_tree_name_status(bytes: &[u8]) -> Vec<GitCommitFileChange> {
-    let s = std::str::from_utf8(bytes).unwrap_or("");
+    let s = String::from_utf8_lossy(bytes);
     let mut tokens = s.split('\0').filter(|t| !t.is_empty());
     let mut files: Vec<GitCommitFileChange> = Vec::new();
     while let Some(status_tok) = tokens.next() {
@@ -929,7 +941,7 @@ fn parse_diff_tree_name_status(bytes: &[u8]) -> Vec<GitCommitFileChange> {
 }
 
 fn apply_numstat(files: &mut [GitCommitFileChange], bytes: &[u8]) {
-    let s = std::str::from_utf8(bytes).unwrap_or("");
+    let s = String::from_utf8_lossy(bytes);
     let tokens: Vec<&str> = s.split('\0').filter(|t| !t.is_empty()).collect();
     let mut idx = 0;
     while idx < tokens.len() {
@@ -1060,7 +1072,7 @@ pub fn commit_reword(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["commit", "--amend", "--only", "-m", trimmed],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git commit --amend failed")?;
     head_commit_summary(&repo_root)
@@ -1224,7 +1236,7 @@ pub fn create_branch(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         args,
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git branch failed")
 }
@@ -1260,11 +1272,14 @@ pub fn delete_branch(
     ensure_git_available(&repo_root.workspace)?;
     validate_ref_name("branch name", name)?;
     let output = if remote {
+        let (Some(remote_name), Some(branch)) = split_upstream(name) else {
+            return Err(GitError::InvalidPath(name.into()));
+        };
         run_git(
             &repo_root.workspace,
             Some(&repo_root.git_path),
-            ["push", "origin", "--delete", name],
-            NETWORK_TIMEOUT_SECS,
+            ["push", &remote_name, "--delete", &branch],
+            MUTATION_TIMEOUT_SECS,
         )?
     } else {
         run_git(
@@ -1316,7 +1331,7 @@ pub fn merge(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         args,
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     if output.timed_out {
         return Err(GitError::TimedOut("git merge"));
@@ -1365,7 +1380,7 @@ pub fn rebase(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["rebase", branch],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     if output.timed_out {
         return Err(GitError::TimedOut("git rebase"));
@@ -1543,7 +1558,7 @@ pub fn pull_advanced(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         args,
-        NETWORK_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git pull failed")
 }
@@ -1613,7 +1628,7 @@ pub fn push_advanced(
             &repo_root.workspace,
             Some(&repo_root.git_path),
             ["push", "--tags", &remote],
-            NETWORK_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?;
         ensure_success(&output, "git push --tags failed")?;
     }
@@ -1636,7 +1651,7 @@ pub fn push_advanced(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         args,
-        NETWORK_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git push failed")?;
 
@@ -1658,19 +1673,30 @@ pub fn push_up_to_commit(
     if !sha_is_safe(sha) {
         return Err(GitError::command("git push", "invalid commit sha"));
     }
-    let branch = git_stdout_line_opt(
+    let upstream = git_stdout_line_opt(
         &repo_root.workspace,
         &repo_root.git_path,
-        ["rev-parse", "--abbrev-ref", "HEAD"],
-    )?
-    .filter(|b| b != "HEAD")
-    .ok_or_else(|| GitError::command("git push", "cannot push from a detached HEAD"))?;
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )?;
+    let (remote, branch) = match upstream.as_deref().map(split_upstream) {
+        Some((Some(remote), Some(branch))) => (remote, branch),
+        _ => {
+            let branch = git_stdout_line_opt(
+                &repo_root.workspace,
+                &repo_root.git_path,
+                ["rev-parse", "--abbrev-ref", "HEAD"],
+            )?
+            .filter(|b| b != "HEAD")
+            .ok_or_else(|| GitError::command("git push", "cannot push from a detached HEAD"))?;
+            ("origin".to_string(), branch)
+        }
+    };
     let spec = format!("{sha}:refs/heads/{branch}");
     let output = run_git(
         &repo_root.workspace,
         Some(&repo_root.git_path),
-        ["push", "origin", &spec],
-        NETWORK_TIMEOUT_SECS,
+        ["push", &remote, &spec],
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git push failed")
 }
@@ -1814,7 +1840,7 @@ pub fn clone(
     }
     args.push(url.into());
     args.push(target_dir.into());
-    let output = run_git(&parent.workspace, None, args, NETWORK_TIMEOUT_SECS)?;
+    let output = run_git(&parent.workspace, None, args, MUTATION_TIMEOUT_SECS)?;
     ensure_success(&output, "git clone failed")?;
 
     if let Ok(dir) = canonical_dir(registry, target_dir, workspace) {
@@ -1834,7 +1860,7 @@ pub fn fetch_unshallow(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["fetch", "--unshallow"],
-        NETWORK_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     if output.exit_code == Some(0) {
         return Ok(());
@@ -1888,6 +1914,7 @@ pub fn log_filtered(
         .map(str::trim)
         .filter(|a| !a.is_empty())
     {
+        args.push("--fixed-strings".into());
         args.push(format!("--author={author}").into());
     }
     if let Some(since) = options
@@ -1942,9 +1969,12 @@ pub fn log_file(
     }
     let format_arg = format!("--format={LOG_FORMAT}");
     let mut args: Vec<OsString> = vec![
+        "-c".into(),
+        "core.quotepath=false".into(),
         "log".into(),
         "--no-color".into(),
         "--follow".into(),
+        "--raw".into(),
         "--shortstat".into(),
         format_arg.into(),
     ];
@@ -2000,7 +2030,7 @@ pub fn reset(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["reset", flag, &target],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git reset failed")
 }
@@ -2020,7 +2050,7 @@ pub fn revert_commit(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["revert", "--no-edit", sha],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git revert failed")
 }
@@ -2040,7 +2070,7 @@ pub fn cherry_pick(
         &repo_root.workspace,
         Some(&repo_root.git_path),
         ["cherry-pick", sha],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git cherry-pick failed")
 }
@@ -2422,7 +2452,7 @@ pub fn checkout_branch(
                     &repo_root.workspace,
                     Some(&repo_root.git_path),
                     ["checkout", &short],
-                    DEFAULT_TIMEOUT_SECS,
+                    MUTATION_TIMEOUT_SECS,
                 )?
             } else {
                 let local = custom.unwrap_or(&short);
@@ -2430,7 +2460,7 @@ pub fn checkout_branch(
                     &repo_root.workspace,
                     Some(&repo_root.git_path),
                     ["checkout", "-b", local, "--track", branch_name],
-                    DEFAULT_TIMEOUT_SECS,
+                    MUTATION_TIMEOUT_SECS,
                 )?
             }
         }
@@ -2445,7 +2475,7 @@ pub fn checkout_branch(
                 &repo_root.workspace,
                 Some(&repo_root.git_path),
                 ["checkout", branch_name],
-                DEFAULT_TIMEOUT_SECS,
+                MUTATION_TIMEOUT_SECS,
             )?
         }
     };

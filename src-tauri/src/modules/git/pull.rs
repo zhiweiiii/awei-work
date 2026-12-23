@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::errors::{GitError, Result};
 use super::process::{ensure_success, run_git};
-use super::types::{DEFAULT_TIMEOUT_SECS, NETWORK_TIMEOUT_SECS};
+use super::types::{DEFAULT_TIMEOUT_SECS, MUTATION_TIMEOUT_SECS, NETWORK_TIMEOUT_SECS};
 use super::utils::ResolvedGitDirectory;
 
 fn running() -> &'static Mutex<HashSet<PathBuf>> {
@@ -154,7 +154,7 @@ pub(super) fn fast_forward(repo: &ResolvedGitDirectory) -> Result<()> {
         let saved = git(
             repo,
             &["stash", "push", "--include-untracked", "--message", &marker],
-            DEFAULT_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         );
         let backup = stash_for(repo, &marker).map_err(|error| {
             GitError::command(
@@ -203,7 +203,7 @@ pub(super) fn fast_forward(repo: &ResolvedGitDirectory) -> Result<()> {
         git(
             repo,
             &["merge", "--ff-only", "--no-autostash", &target],
-            DEFAULT_TIMEOUT_SECS,
+            MUTATION_TIMEOUT_SECS,
         )?;
         Ok(())
     })();
@@ -222,7 +222,7 @@ pub(super) fn fast_forward(repo: &ResolvedGitDirectory) -> Result<()> {
     let restored = git(
         repo,
         &["stash", "apply", "--index", &oid],
-        DEFAULT_TIMEOUT_SECS,
+        MUTATION_TIMEOUT_SECS,
     );
     if let Err(error) = restored {
         let phase = if pulled.is_ok() {

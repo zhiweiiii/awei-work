@@ -91,6 +91,11 @@ static CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 const MAX_CONNECTIONS: usize = 8;
 static HTTP_CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const MAX_HTTP_CONNECTIONS: usize = 16;
+static CONCURRENT_UPLOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const MAX_CONCURRENT_UPLOADS: usize = 4;
+/// Long enough for a full-size photo over a slow VPN; a stalled socket is
+/// caught by the 30-second read timeout.
+const UPLOAD_DEADLINE: Duration = Duration::from_secs(300);
 
 struct HttpConnectionGuard;
 impl Drop for HttpConnectionGuard {
@@ -570,7 +575,9 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
             c.split(';').any(|part| part.trim() == want)
         })
         .unwrap_or(false);
+    let method = request_line.split_whitespace().next().unwrap_or("");
     let path = request_line.split_whitespace().nth(1).unwrap_or("/");
+    let route = path.split('?').next().unwrap_or(path);
 
     // Login endpoint: verify the password, then set the auth cookie.
     if path == "/auth" {
@@ -662,6 +669,36 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
         return;
     }
 
+    // Authenticated image upload: save to the local paste cache and return the
+    // canonical file path so the mobile page can hand it to the CLI agent.
+    if route == "/upload" {
+        handle_image_upload(
+            &mut stream,
+            authenticated,
+            method,
+            &head_text,
+            &head[header_end..],
+        );
+        drain_rejected_body(&mut stream);
+        return;
+    }
+
+    // Lets the page tell an expired login from an unreachable desktop: a failed
+    // WebSocket upgrade reports neither.
+    if route == "/session" {
+        let status = if authenticated {
+            "200 OK"
+        } else {
+            "401 Unauthorized"
+        };
+        write_json_response(
+            &mut stream,
+            status,
+            &json!({ "authenticated": authenticated }),
+        );
+        return;
+    }
+
     // WebSocket upgrade requires a valid auth cookie.
     if path.starts_with("/ws") && is_upgrade {
         if !authenticated {
@@ -715,6 +752,195 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
     }
 }
 
+fn write_json_response(stream: &mut TcpStream, status: &str, payload: &Value) {
+    let body = payload.to_string();
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\n\
+         Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+    let _ = stream.flush();
+}
+
+/// Closing with unread input makes Windows reset the connection, which discards
+/// the response before the phone reads it.
+fn drain_rejected_body(stream: &mut TcpStream) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let mut sink = [0u8; 16 * 1024];
+    while std::time::Instant::now() < deadline {
+        match stream.read(&mut sink) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+}
+
+fn handle_image_upload(
+    stream: &mut TcpStream,
+    authenticated: bool,
+    method: &str,
+    head_text: &str,
+    body_prefix: &[u8],
+) {
+    if !authenticated {
+        write_json_response(
+            stream,
+            "401 Unauthorized",
+            &json!({ "error": "unauthorized" }),
+        );
+        return;
+    }
+    if method != "POST" {
+        write_json_response(
+            stream,
+            "405 Method Not Allowed",
+            &json!({ "error": "method not allowed" }),
+        );
+        return;
+    }
+
+    let mut content_length: Option<usize> = None;
+    let mut content_type: Option<String> = None;
+    let mut image_mime: Option<String> = None;
+    let mut expect_continue = false;
+    for line in head_text.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("content-length") {
+            content_length = value.parse::<usize>().ok();
+        } else if name.eq_ignore_ascii_case("content-type") {
+            content_type = Some(value.to_string());
+        } else if name.eq_ignore_ascii_case("x-image-mime") {
+            image_mime = Some(value.to_string());
+        } else if name.eq_ignore_ascii_case("expect") && value.eq_ignore_ascii_case("100-continue")
+        {
+            expect_continue = true;
+        }
+    }
+
+    let Some(content_length) = content_length else {
+        write_json_response(
+            stream,
+            "411 Length Required",
+            &json!({ "error": "missing content-length" }),
+        );
+        return;
+    };
+    if content_length == 0 {
+        write_json_response(
+            stream,
+            "400 Bad Request",
+            &json!({ "error": "empty image" }),
+        );
+        return;
+    }
+    let max_bytes = crate::modules::fs::clipboard::MAX_IMAGE_BYTES;
+    if content_length > max_bytes {
+        write_json_response(
+            stream,
+            "413 Payload Too Large",
+            &json!({ "error": format!("image exceeds {} MB limit", max_bytes / (1024 * 1024)) }),
+        );
+        return;
+    }
+
+    let mime = image_mime
+        .as_deref()
+        .or(content_type.as_deref())
+        .unwrap_or("");
+    let Some(ext) = crate::modules::fs::clipboard::extension_for(mime).filter(|ext| *ext != "svg")
+    else {
+        write_json_response(
+            stream,
+            "415 Unsupported Media Type",
+            &json!({ "error": "unsupported image type" }),
+        );
+        return;
+    };
+
+    let prev = CONCURRENT_UPLOADS.fetch_add(1, Ordering::AcqRel);
+    if prev >= MAX_CONCURRENT_UPLOADS {
+        CONCURRENT_UPLOADS.fetch_sub(1, Ordering::AcqRel);
+        write_json_response(
+            stream,
+            "429 Too Many Requests",
+            &json!({ "error": "too many concurrent uploads" }),
+        );
+        return;
+    }
+    struct UploadGuard;
+    impl Drop for UploadGuard {
+        fn drop(&mut self) {
+            CONCURRENT_UPLOADS.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    let _guard = UploadGuard;
+
+    if expect_continue
+        && (stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").is_err() || stream.flush().is_err())
+    {
+        return;
+    }
+
+    stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
+    let deadline = std::time::Instant::now() + UPLOAD_DEADLINE;
+
+    let mut body = Vec::with_capacity(content_length.min(256 * 1024));
+    let prefix = body_prefix.len().min(content_length);
+    body.extend_from_slice(&body_prefix[..prefix]);
+    let mut chunk = [0u8; 16 * 1024];
+    while body.len() < content_length {
+        if std::time::Instant::now() >= deadline {
+            write_json_response(
+                stream,
+                "408 Request Timeout",
+                &json!({ "error": "upload timed out" }),
+            );
+            return;
+        }
+        let need = (content_length - body.len()).min(chunk.len());
+        match stream.read(&mut chunk[..need]) {
+            Ok(0) => {
+                write_json_response(
+                    stream,
+                    "400 Bad Request",
+                    &json!({ "error": "incomplete upload" }),
+                );
+                return;
+            }
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                write_json_response(
+                    stream,
+                    "408 Request Timeout",
+                    &json!({ "error": "upload read failed" }),
+                );
+                return;
+            }
+        }
+    }
+
+    match crate::modules::fs::clipboard::save_image(&body, ext) {
+        Ok(path) => write_json_response(stream, "200 OK", &json!({ "path": path })),
+        Err(err) => {
+            log::warn!("web terminal: failed to save uploaded image: {err}");
+            write_json_response(
+                stream,
+                "500 Internal Server Error",
+                &json!({ "error": "failed to save image" }),
+            );
+        }
+    }
+}
+
 fn serve_login(mut stream: TcpStream) {
     let body = r#"<!doctype html>
 <html lang="zh-CN">
@@ -734,6 +960,7 @@ fn serve_login(mut stream: TcpStream) {
   input:focus { border-color:#58a6ff; }
   button { width:100%; margin-top:14px; padding:12px; font-size:16px; border:none;
            border-radius:10px; background:#1f6feb; color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; }
   .err { color:#f85149; font-size:13px; margin-top:10px; min-height:18px; }
 </style>
 </head>
@@ -741,18 +968,26 @@ fn serve_login(mut stream: TcpStream) {
   <div class="card">
     <h1>请输入密码</h1>
     <p>首次使用请先在桌面设置中配置手机访问密码。</p>
-    <input id="pwd" type="password" placeholder="访问密码" autofocus />
-    <button onclick="login()">进入</button>
-    <div class="err" id="err"></div>
+    <input id="pwd" type="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" autofocus />
+    <button id="go" onclick="login()">进入</button>
+    <div class="err" id="err" role="alert"></div>
   </div>
   <script>
     async function login() {
       const v = document.getElementById('pwd').value;
-      if (!v) return;
-      const res = await fetch('/auth', { method: 'POST', body: v, credentials: 'same-origin' });
-      if (res.ok) { location.href = '/'; }
-      else if (res.status === 429) { document.getElementById('err').textContent = '尝试过多，请稍后再试'; }
-      else { document.getElementById('err').textContent = '密码错误'; }
+      const err = document.getElementById('err');
+      const go = document.getElementById('go');
+      if (!v || go.disabled) return;
+      go.disabled = true;
+      err.textContent = '';
+      try {
+        const res = await fetch('/auth', { method: 'POST', body: v, credentials: 'same-origin' });
+        if (res.ok) { location.replace('/'); return; }
+        err.textContent = res.status === 429 ? '尝试过多，请 5 秒后再试' : '密码错误';
+      } catch {
+        err.textContent = '无法连接电脑，请检查网络后重试';
+      }
+      go.disabled = false;
     }
     document.getElementById('pwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
   </script>

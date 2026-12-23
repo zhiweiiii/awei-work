@@ -76,6 +76,8 @@ export class Conversation {
   private readonly onChange: () => void;
   /** Absolute buffer index of the first line not yet emitted. */
   private readUpTo = 0;
+  /** The cursor's row as the seed showed it, until the live stream settles it. */
+  private seededRow: { at: number; text: string } | null = null;
   private flushTimer: number | null = null;
   private idleTimer: number | null = null;
   private nextId = 1;
@@ -291,7 +293,7 @@ export class Conversation {
    *  on a blank page whenever the command line was simply sitting at its
    *  prompt, which is most of the time.
    *
-   *  The read cursor moves past it, so the live stream does not repeat it. */
+   *  Remembered, so the settled version of the row replaces this one. */
   private emitSeededCursorRow(asShell = false) {
     const buf = this.term.buffer.active;
     if (buf.type === "alternate" || (this.agent !== null && !asShell)) return;
@@ -299,8 +301,23 @@ export class Conversation {
     const text = buf.getLine(at)?.translateToString(true) ?? "";
     if (text.trim() === "") return;
     this.appendOutput([text]);
-    this.readUpTo = at + 1;
+    this.readUpTo = at;
+    this.seededRow = { at, text };
     this.onChange();
+  }
+
+  private dropSeededRow() {
+    const seeded = this.seededRow;
+    this.seededRow = null;
+    if (!seeded) return;
+    for (let i = this.turns.length - 1; i >= 0; i--) {
+      const turn = this.turns[i];
+      if (turn.kind !== "output") continue;
+      if (turn.lines[turn.lines.length - 1] !== seeded.text) return;
+      turn.lines = turn.lines.slice(0, -1);
+      if (turn.lines.length === 0) this.turns.splice(i, 1);
+      return;
+    }
   }
 
   /** Record what the user just sent.
@@ -361,6 +378,7 @@ export class Conversation {
     this.term = this.makeTerm(cols || 80, rows || 24);
     this.queuedBytes = 0;
     this.readUpTo = 0;
+    this.seededRow = null;
     this.inAlt = false;
     this.agent = null;
     this.prevScreen = [];
@@ -659,6 +677,11 @@ export class Conversation {
     if (end < this.readUpTo) {
       // The buffer was cleared or reset under us.
       this.readUpTo = end;
+      this.seededRow = null;
+    }
+    if (this.seededRow && end > this.seededRow.at) {
+      if (this.readUpTo === this.seededRow.at) this.dropSeededRow();
+      else this.seededRow = null;
     }
     const fresh: string[] = [];
     for (let i = this.readUpTo; i < end; i++) {
@@ -1303,8 +1326,7 @@ function isWorkingLine(raw: string): boolean {
 }
 
 const PROMPT_LEAD = /^\s*[>❯›]/u;
-const RAW_SPINNER_LEAD =
-  /^\s*(?:[\u2800-\u28FF]|[*·•‧✻✽✢✳✦✧⏺●○◐◓◑◒])/u;
+const RAW_SPINNER_LEAD = /^\s*(?:[\u2800-\u28FF]|[*·•‧✻✽✢✳✦✧⏺●○◐◓◑◒])/u;
 const WORKING_VERB =
   /^(?:thinking|working|reconnecting|running|searching|reading|editing|planning|loading|connecting|generating|analyzing|streaming|waiting|思考|处理|执行|搜索|正在|加载|连接|生成|分析)/iu;
 

@@ -167,7 +167,7 @@ fn response_item(
 ) {
     match item.get("type").and_then(Value::as_str) {
         Some("message") => match item.get("role").and_then(Value::as_str) {
-            Some("user") => push_message(steps, "user", item, at, sequence),
+            Some("user") if is_user_prompt(item) => push_message(steps, "user", item, at, sequence),
             Some("assistant") => push_message(steps, "assistant", item, at, sequence),
             _ => {}
         },

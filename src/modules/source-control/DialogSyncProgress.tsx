@@ -18,6 +18,13 @@ function phaseText(phase: RepoSyncItem["phase"]): {
         text: `Pulled ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
         tone: "good",
       };
+    case "pushing":
+      return { text: `Pushing ${phase.commits}…`, tone: "active" };
+    case "pushed":
+      return {
+        text: `Pushed ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        tone: "good",
+      };
     case "up-to-date":
       return { text: "Up to date", tone: "muted" };
     case "no-upstream":
@@ -50,7 +57,8 @@ export function DialogSyncProgress({
     (i) =>
       i.phase.kind !== "pending" &&
       i.phase.kind !== "fetching" &&
-      i.phase.kind !== "pulling",
+      i.phase.kind !== "pulling" &&
+      i.phase.kind !== "pushing",
   ).length;
   return (
     <div className="rounded-lg border border-border/50 bg-muted/20 px-2.5 py-2">

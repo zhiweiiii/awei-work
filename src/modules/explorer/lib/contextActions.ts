@@ -1,3 +1,4 @@
+import { pathIdentity } from "@/lib/pathIdentity";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 
@@ -12,8 +13,10 @@ export async function copyToClipboard(text: string): Promise<void> {
 export function relativePath(rootPath: string, path: string): string {
   const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
   const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (normalized === root) return ".";
-  if (normalized.startsWith(`${root}/`))
+  const rootKey = pathIdentity(root);
+  const key = pathIdentity(normalized);
+  if (key === rootKey) return ".";
+  if (key.startsWith(`${rootKey}/`))
     return normalized.slice(root.length + 1);
   return path;
 }

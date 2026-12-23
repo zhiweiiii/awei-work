@@ -162,6 +162,7 @@ struct ParseState {
     turn_started: Option<i64>,
     turn_open: bool,
     cleared: bool,
+    prompt_at: Option<i64>,
     awaiting_result: HashMap<String, (usize, usize)>,
 }
 
@@ -234,6 +235,10 @@ impl super::jsonl::JsonlState for ParseState {
                         // This is the whole reason the phone can show a command and
                         // its output where it ran without reading the screen.
                         fill_tool_results(&value, &mut steps, &mut awaiting_result);
+                        if is_interrupt(&user_text(&value)) {
+                            turn_open = false;
+                            awaiting_result.clear();
+                        }
                         continue;
                     }
                     let origin = value
@@ -248,26 +253,49 @@ impl super::jsonl::JsonlState for ParseState {
                     }
                     let text = user_text(&value);
                     let trimmed = text.trim_start();
-                    if trimmed.starts_with("<command-name>")
-                        || trimmed.starts_with("<local-command-")
-                    {
-                        if trimmed.contains("<command-name>/clear</command-name>") {
-                            self.cleared = true;
-                        }
+                    if is_interrupt(trimmed) {
+                        turn_open = false;
+                        awaiting_result.clear();
+                        continue;
+                    }
+                    if trimmed.starts_with("<local-command-") {
                         continue;
                     }
                     let at = timestamp(&value);
+                    if trimmed.starts_with("<command-name>") {
+                        if trimmed.contains("<command-name>/clear</command-name>") {
+                            self.cleared = true;
+                        } else if let Some(command) = slash_command(trimmed) {
+                            // Shown so the sender sees it land, but a local
+                            // command neither opens a turn nor counts as a prompt.
+                            steps.push(user_message(&value, self.sequence, at, command));
+                        }
+                        continue;
+                    }
+                    let text = if trimmed.starts_with("<command-message>") {
+                        slash_command(trimmed).unwrap_or(text)
+                    } else {
+                        text
+                    };
+                    self.prompt_at = self.prompt_at.max((at > 0).then_some(at));
                     turn_started = Some(at);
                     turn_open = true;
                     awaiting_result.clear();
-                    steps.push(Message {
-                        id: entry_id(&value, self.sequence),
-                        role: "user",
-                        at,
-                        text,
-                        reasoning: None,
-                        parts: Vec::new(),
-                    });
+                    steps.push(user_message(&value, self.sequence, at, text));
+                }
+                // A message typed while a turn runs is recorded only as this
+                // attachment, never as a user entry.
+                Some("attachment") => {
+                    let Some(text) = queued_prompt(&value) else {
+                        continue;
+                    };
+                    let at = timestamp(&value);
+                    self.prompt_at = self.prompt_at.max((at > 0).then_some(at));
+                    if !turn_open {
+                        turn_started = Some(at);
+                        turn_open = true;
+                    }
+                    steps.push(user_message(&value, self.sequence, at, text));
                 }
                 Some("assistant") => {
                     let at = timestamp(&value);
@@ -312,7 +340,7 @@ impl super::jsonl::JsonlState for ParseState {
         }
 
         Some(Transcript {
-            prompt_at: None,
+            prompt_at: self.prompt_at,
             source: "claude",
             session_id,
             title: None,
@@ -329,6 +357,53 @@ impl super::jsonl::JsonlState for ParseState {
             revision,
         })
     }
+}
+
+fn user_message(value: &Value, sequence: usize, at: i64, text: String) -> Message {
+    Message {
+        id: entry_id(value, sequence),
+        role: "user",
+        at,
+        text,
+        reasoning: None,
+        parts: Vec::new(),
+    }
+}
+
+/// Claude records an interrupt as a user entry nobody typed.
+fn is_interrupt(text: &str) -> bool {
+    text.trim_start()
+        .starts_with("[Request interrupted by user")
+}
+
+fn slash_command(text: &str) -> Option<String> {
+    let tag = |name: &str| {
+        let (_, rest) = text.split_once(&format!("<{name}>"))?;
+        let (inner, _) = rest.split_once(&format!("</{name}>"))?;
+        Some(inner.trim())
+    };
+    let name = tag("command-name").filter(|name| !name.is_empty())?;
+    let args = tag("command-args").unwrap_or_default();
+    Some(format!("{name} {args}").trim_end().to_string())
+}
+
+fn queued_prompt(value: &Value) -> Option<String> {
+    let attachment = value.get("attachment")?;
+    let field = |name: &str| attachment.get(name).and_then(Value::as_str);
+    if field("type") != Some("queued_command")
+        || field("commandMode").is_some_and(|mode| mode != "prompt")
+        || attachment
+            .pointer("/origin/kind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != "human")
+        || [value, attachment]
+            .iter()
+            .any(|v| v.get("isMeta").and_then(Value::as_bool) == Some(true))
+    {
+        return None;
+    }
+    let text = content_text(attachment.get("prompt")?);
+    (!text.trim().is_empty()).then_some(text)
 }
 
 /// How many content blocks of a kind an entry carries.
@@ -469,9 +544,14 @@ fn tool_result_text(block: &Value) -> String {
 }
 
 fn user_text(value: &Value) -> String {
-    let Some(content) = value.get("message").and_then(|m| m.get("content")) else {
-        return String::new();
-    };
+    value
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .map(content_text)
+        .unwrap_or_default()
+}
+
+fn content_text(content: &Value) -> String {
     if let Some(text) = content.as_str() {
         return text.to_string();
     }

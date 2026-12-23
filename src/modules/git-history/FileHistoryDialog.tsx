@@ -161,16 +161,16 @@ export function FileHistoryDialog({
   }, [copiedSha]);
 
   const loadDiff = useCallback(
-    async (sha: string) => {
+    async (commit: GitLogEntry) => {
       if (!current()) return;
       const requestId = ++diffRequestRef.current;
       setDiffEntry({ state: "loading" });
       try {
         const result: GitDiffContentResult = await native.gitCommitFileDiff(
           repoRoot,
-          sha,
-          path,
-          null,
+          commit.sha,
+          commit.path ?? path,
+          commit.originalPath ?? null,
           workspace,
         );
         if (requestId !== diffRequestRef.current || !current()) return;
@@ -196,8 +196,8 @@ export function FileHistoryDialog({
           sha: commit.sha,
           shortSha: commit.shortSha,
           subject: commit.subject,
-          path,
-          originalPath: null,
+          path: commit.path ?? path,
+          originalPath: commit.originalPath ?? null,
         });
         return;
       }
@@ -208,7 +208,7 @@ export function FileHistoryDialog({
         return;
       }
       setExpandedSha(commit.sha);
-      void loadDiff(commit.sha);
+      void loadDiff(commit);
     },
     [expandedSha, loadDiff, onOpenCommitFile, path, repoRoot, current],
   );
@@ -351,7 +351,7 @@ export function FileHistoryDialog({
                               size="xs"
                               variant="ghost"
                               className="h-6 cursor-pointer text-[10.5px]"
-                              onClick={() => void loadDiff(commit.sha)}
+                              onClick={() => void loadDiff(commit)}
                             >
                               重试
                             </Button>

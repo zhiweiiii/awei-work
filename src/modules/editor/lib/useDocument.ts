@@ -202,9 +202,11 @@ export function useDocument({ path, workspace, onDirtyChange }: Options) {
         setDoc({ status: "ready", content, size: res.size });
       } else if (res.kind === "binary") {
         readyRef.current = false;
+        diskMtimeRef.current = null;
         setDoc({ status: "binary", size: res.size });
       } else if (res.kind === "toolarge") {
         readyRef.current = false;
+        diskMtimeRef.current = null;
         setDoc({ status: "toolarge", size: res.size, limit: res.limit });
       }
     },

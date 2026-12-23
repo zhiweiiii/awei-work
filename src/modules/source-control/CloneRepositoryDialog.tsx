@@ -163,7 +163,7 @@ export function CloneRepositoryDialog({
                 }
               }}
               className="rounded-lg font-mono text-[11.5px]"
-              placeholder="~/projects/my-repo"
+              placeholder="D:\projects\my-repo"
             />
           </div>
           <div className="flex items-center gap-4 text-[11px] text-muted-foreground">

@@ -41,6 +41,17 @@ pub fn fs_create_dir_impl(path: String, workspace: Option<WorkspaceEnv>) -> Resu
     })
 }
 
+/// `Readme.md` -> `README.md`: on a case-insensitive volume the target "exists"
+/// because it is the source itself.
+fn is_case_only_rename(from: &std::path::Path, to: &std::path::Path) -> bool {
+    from != to
+        && from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase()
+        && matches!(
+            (std::fs::canonicalize(from), std::fs::canonicalize(to)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
 /// Renames (or moves) a path. Refuses to overwrite an existing target.
 #[tauri::command]
 pub async fn fs_rename(
@@ -62,7 +73,7 @@ pub fn fs_rename_impl(
     if !from_p.exists() {
         return Err(format!("not found: {}", from_p.display()));
     }
-    if to_p.exists() {
+    if to_p.exists() && !is_case_only_rename(&from_p, &to_p) {
         return Err(format!("already exists: {}", to_p.display()));
     }
     std::fs::rename(&from_p, &to_p).map_err(|e| {
@@ -90,7 +101,13 @@ pub fn fs_delete_impl(path: String, workspace: Option<WorkspaceEnv>) -> Result<(
         e.to_string()
     })?;
 
-    let result = if meta.is_dir() {
+    let directory_link = {
+        use std::os::windows::fs::FileTypeExt;
+        meta.file_type().is_symlink_dir()
+    };
+    let result = if directory_link {
+        std::fs::remove_dir(&p)
+    } else if meta.is_dir() {
         std::fs::remove_dir_all(&p)
     } else {
         std::fs::remove_file(&p)

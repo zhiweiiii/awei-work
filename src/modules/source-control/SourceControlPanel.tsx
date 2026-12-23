@@ -177,6 +177,13 @@ function syncPhaseText(phase: RepoSyncItem["phase"]): {
         text: `Pulled ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
         tone: "good",
       };
+    case "pushing":
+      return { text: `Pushing ${phase.commits}…`, tone: "active" };
+    case "pushed":
+      return {
+        text: `Pushed ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        tone: "good",
+      };
     case "up-to-date":
       return { text: "Up to date", tone: "muted" };
     case "no-upstream":
@@ -207,7 +214,8 @@ function SyncProgressList({
     (i) =>
       i.phase.kind !== "pending" &&
       i.phase.kind !== "fetching" &&
-      i.phase.kind !== "pulling",
+      i.phase.kind !== "pulling" &&
+      i.phase.kind !== "pushing",
   ).length;
   return (
     <div className="shrink-0 border-b border-border/50 px-3 py-2">
@@ -215,7 +223,7 @@ function SyncProgressList({
         {progress.running ? <Spinner className="size-3" /> : null}
         <span className="text-[11px] font-medium text-foreground/85">
           {progress.running
-            ? `Syncing ${done + 1}/${progress.items.length}`
+            ? `Syncing ${Math.min(done + 1, progress.items.length)}/${progress.items.length}`
             : `Synced ${progress.items.length} repos`}
         </span>
         {!progress.running && onDismiss ? (

@@ -245,7 +245,7 @@ function ScopedCommitContextMenu({
       ],
       action: (values) =>
         native.gitTagCreate(repoRoot, values[0] ?? "", commit.sha, {
-          annotated: true,
+          annotated: !!values[1]?.trim(),
           message: values[1]?.trim() || undefined,
         }),
     });

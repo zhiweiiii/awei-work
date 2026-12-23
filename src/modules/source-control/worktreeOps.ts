@@ -29,7 +29,7 @@ export async function gitWorktreeAdd(
   args.push("--", quote(path));
   if (options?.commit) args.push(quote(options.commit));
   assertOk(
-    await native.runCommand(args.join(" "), repoRoot, 60, workspace),
+    await native.runCommand(args.join(" "), repoRoot, 300, workspace),
     "Could not create worktree",
   );
 }
@@ -44,7 +44,7 @@ export async function gitWorktreeRemove(
   if (force) args.push("--force");
   args.push("--", quoteShellArg(path, workspace.kind === "local"));
   assertOk(
-    await native.runCommand(args.join(" "), repoRoot, 60, workspace),
+    await native.runCommand(args.join(" "), repoRoot, 300, workspace),
     "Could not remove worktree",
   );
 }

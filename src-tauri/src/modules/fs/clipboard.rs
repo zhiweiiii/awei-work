@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 /// Cap a single pasted image. Screenshots are well under this; the limit keeps
 /// a runaway clipboard from filling the disk.
-const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 
 /// Files older than this are swept on the next paste, so the directory does
 /// not grow without bound across sessions.
@@ -43,8 +43,9 @@ fn sweep_old(dir: &std::path::Path) {
 
 /// Only image types we are willing to name; anything else is rejected so a
 /// caller cannot choose an arbitrary extension.
-fn extension_for(mime: &str) -> Option<&'static str> {
-    match mime.trim().to_ascii_lowercase().as_str() {
+pub(crate) fn extension_for(mime: &str) -> Option<&'static str> {
+    let base = mime.split(';').next().unwrap_or("");
+    match base.trim().to_ascii_lowercase().as_str() {
         "image/png" => Some("png"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/gif" => Some("gif"),
@@ -85,7 +86,7 @@ pub async fn fs_save_clipboard_image(request: tauri::ipc::Request<'_>) -> Result
     super::blocking(move || save_image(&bytes, ext)).await
 }
 
-fn save_image(bytes: &[u8], ext: &str) -> Result<String, String> {
+pub(crate) fn save_image(bytes: &[u8], ext: &str) -> Result<String, String> {
     let dir = paste_dir()?;
     sweep_old(&dir);
     let mut temp = tempfile::Builder::new()

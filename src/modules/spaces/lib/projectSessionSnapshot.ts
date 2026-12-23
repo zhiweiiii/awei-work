@@ -37,8 +37,13 @@ export async function projectSessionSnapshot(
       leafIds(tab.paneTree).map(async (leaf) => {
         const ptyId = ptyIdForLeaf(leaf);
         const agent = ptyId === null ? undefined : agents[ptyId];
-        if (ptyId === null || !["claude", "codex", "agy"].includes(agent ?? ""))
+        if (
+          ptyId === null ||
+          !["claude", "codex", "agy"].includes(agent ?? "")
+        ) {
+          if (ptyId !== null) saved.delete(leaf);
           return;
+        }
         const cwd = findLeafCwd(tab.paneTree, leaf) ?? tab.cwd;
         if (!cwd) return;
         try {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pathIdentity } from "@/lib/pathIdentity";
 import { leafHasForegroundProcess, leafIds } from "@/modules/terminal";
 import { nextActiveInSpace, type Tab } from "@/modules/tabs";
 import { useSpaces } from "@/modules/spaces";
@@ -106,7 +107,7 @@ export function useTabCloseGuards({ tabs, disposeTab }: Params) {
 
   const handlePathDeleted = useCallback(
     (path: string, workspace: WorkspaceEnv) => {
-      const deleted = path.replace(/\\/g, "/").replace(/\/+$/, "");
+      const deleted = pathIdentity(path);
       const dirty: number[] = [];
       const scope = workspaceScopeKey(workspace);
       const spaceIds = new Set(
@@ -118,7 +119,7 @@ export function useTabCloseGuards({ tabs, disposeTab }: Params) {
       for (const t of latestTabs.current) {
         if (!spaceIds.has(t.spaceId)) continue;
         if (t.kind !== "editor" && t.kind !== "markdown") continue;
-        const current = t.path.replace(/\\/g, "/");
+        const current = pathIdentity(t.path);
         if (current !== deleted && !current.startsWith(`${deleted}/`)) continue;
         if (t.kind === "editor" && t.dirty) {
           dirty.push(t.id);

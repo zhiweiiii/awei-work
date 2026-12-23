@@ -20,7 +20,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-前置：Rust（stable）、Node 20+、pnpm，以及 [Tauri 的 Windows 前置条件](https://tauri.app/start/prerequisites/)。
+前置：Rust（stable）、Node.js 22+、pnpm，以及 [Tauri 的 Windows 前置条件](https://tauri.app/start/prerequisites/)。
 
 开发直接运行 `pnpm tauri dev`，不再提供后台热部署脚本。
 

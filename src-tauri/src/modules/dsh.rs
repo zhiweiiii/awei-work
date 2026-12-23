@@ -288,7 +288,7 @@ pub fn sessions_for(cwd: &str) -> Vec<DshSession> {
     };
     let titles = cached_titles(&home);
 
-    let mut found: Vec<DshSession> = Vec::new();
+    let mut logs: Vec<(String, PathBuf, u64)> = Vec::new();
     for entry in entries.flatten() {
         let dir = entry.path();
         if !dir.is_dir() {
@@ -313,12 +313,20 @@ pub fn sessions_for(cwd: &str) -> Vec<DshSession> {
         let Some(log) = log else {
             continue;
         };
+        let modified = mtime_ms(&log).unwrap_or(0);
+        logs.push((id, log, modified));
+    }
+    // Each summary decompresses a whole log, so pick the recent ones first.
+    logs.sort_by_key(|(_, _, modified)| std::cmp::Reverse(*modified));
+    logs.truncate(40);
+
+    let mut found: Vec<DshSession> = Vec::with_capacity(logs.len());
+    for (id, log, modified) in logs {
         let summary = summarize(&log);
         let updated_at = summary
             .as_ref()
             .and_then(|s| s.last_event_ms)
-            .or_else(|| mtime_ms(&log))
-            .unwrap_or(0) as i64
+            .unwrap_or(modified) as i64
             / 1000;
         // A log whose header names another directory belongs to a moved
         // project; dsh's own folder name still decides, so this is only a
@@ -336,7 +344,6 @@ pub fn sessions_for(cwd: &str) -> Vec<DshSession> {
         });
     }
     found.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
-    found.truncate(40);
     found
 }
 
@@ -453,7 +460,10 @@ fn launch_blocking() -> Result<DshLaunch, String> {
             // Nothing printed: take whatever the process said on the way out,
             // so the message names the real cause (missing profile, port taken,
             // a frontend that was never built).
+            // Close the job too: a node process left behind by the shim would
+            // hold stderr open and block the read below forever.
             let _ = child.kill();
+            drop(job);
             let mut stderr = String::new();
             if let Some(mut pipe) = child.stderr.take() {
                 let _ = pipe.read_to_string(&mut stderr);
@@ -497,8 +507,9 @@ fn launch_blocking() -> Result<DshLaunch, String> {
 /// The npx form is a shim that spawns node under a cmd wrapper, which is why
 /// the job object matters here: killing the shim alone would leave the server.
 fn dsh_command() -> Result<(Command, String), String> {
-    if which::which("dsh").is_ok() {
-        return Ok((Command::new("dsh"), "dsh".to_string()));
+    // An npm install provides `dsh.cmd`, which the OS does not find by bare name.
+    if let Ok(path) = which::which("dsh.exe").or_else(|_| which::which("dsh.cmd")) {
+        return Ok((Command::new(path), "dsh".to_string()));
     }
     if which::which("npx").is_ok() {
         #[cfg(target_os = "windows")]
@@ -519,7 +530,8 @@ fn dsh_command() -> Result<(Command, String), String> {
 }
 
 /// Stop the server if this app started it.
-#[tauri::command]
+// Off the main thread: a launch in progress holds the lock for its whole wait.
+#[tauri::command(async)]
 pub fn dsh_stop() -> Result<(), String> {
     let mut guard = server().lock().map_err(|_| "dsh 状态不可用")?;
     if let Some(mut current) = guard.take() {
@@ -539,7 +551,7 @@ pub struct DshStatus {
     port: Option<u16>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dsh_status() -> DshStatus {
     let Ok(mut guard) = server().lock() else {
         return DshStatus {
