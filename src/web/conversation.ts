@@ -146,6 +146,8 @@ export class Conversation {
    *  calls, spinners and hints come and go with every repaint, and the agent's
    *  own record reports the tools anyway. */
   draft: string | null = null;
+  /** The next message Claude Code offers, greyed out in its empty input box. */
+  suggestion: string | null = null;
   /** Diagnostics: how many alt-screen frames were seen, and how many of them
    *  were recognised as a scroll. A frame count that climbs while `scrolls`
    *  stays at 0 means the screen is being repainted in a way detectScroll does
@@ -397,6 +399,7 @@ export class Conversation {
     this.mode = null;
     this.choices = [];
     this.promptBlocks = [];
+    this.suggestion = null;
     this.pendingEcho = null;
     this.recentSends = [];
     this.startNoteId = null;
@@ -457,7 +460,8 @@ export class Conversation {
       return true;
     }
 
-    if (sameLines(this.prevScreen, cur)) return false;
+    const suggested = this.readSuggestion(cur, buf.viewportY);
+    if (sameLines(this.prevScreen, cur)) return suggested;
 
     this.stats.frames++;
     const scrolled = detectScroll(this.prevScreen, cur);
@@ -480,6 +484,45 @@ export class Conversation {
     this.prevScreen = cur;
     this.setLive(cur);
     return true;
+  }
+
+  /** Accepting a suggestion leaves the same text on screen and only its colour
+   *  changes, so this runs on every frame. Returns whether it changed. */
+  private readSuggestion(screen: string[], top: number): boolean {
+    const before = this.suggestion;
+    this.suggestion = null;
+    let row = screen.length - 1;
+    while (row > 0 && !(/^❯\s/.test(screen[row]) && isRule(screen[row - 1])))
+      row--;
+    if (row > 0 && this.isGhostText(screen, row, top)) {
+      let text = screen[row].slice(1).trim();
+      for (let y = row + 1; y < screen.length && !isRule(screen[y]); y++) {
+        const next = screen[y].trim();
+        text += /[\w,.;:]$/.test(text) && /^\w/.test(next) ? ` ${next}` : next;
+      }
+      const example = /^Try ["“](.+)["”]$/.exec(text);
+      if (!/^(?:Press |Message @)/.test(text))
+        this.suggestion = example ? example[1] : text;
+    }
+    return this.suggestion !== before;
+  }
+
+  /** Dim throughout, except that the cursor may sit on the first character.
+   *  Anything really typed is drawn at full strength. */
+  private isGhostText(screen: string[], row: number, top: number): boolean {
+    const buf = this.term.buffer.active;
+    let dim = 0;
+    for (let y = row; y < screen.length && !isRule(screen[y]); y++) {
+      const line = buf.getLine(top + y);
+      if (!line) return false;
+      for (let x = y === row ? 2 : 0; x < this.term.cols; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getChars().trim() === "") continue;
+        if (cell.isDim()) dim++;
+        else if (y !== row || x !== 2 || !cell.isInverse()) return false;
+      }
+    }
+    return dim > 0;
   }
 
   private setLive(screen: string[]) {
@@ -620,6 +663,7 @@ export class Conversation {
       this.agents = [];
       this.thinking = null;
       this.draft = null;
+      this.suggestion = null;
       this.mode = null;
       this.choices = [];
       this.promptBlocks = [];
@@ -664,6 +708,7 @@ export class Conversation {
             "",
           ),
         );
+      if (this.readSuggestion(screen, buf.baseY)) changed = true;
       if (!sameLines(this.prevScreen, screen)) {
         this.prevScreen = screen;
         this.setLive(screen);
@@ -678,6 +723,7 @@ export class Conversation {
     this.promptBlocks = [];
     this.thinking = null;
     this.draft = null;
+    this.suggestion = null;
     this.mode = null;
     this.status = null;
     this.agents = [];

@@ -1074,7 +1074,8 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
     // used to be is a conversation from another project.
     let mut transcript_mark: Option<i64> = None;
     let mut transcript_rev: Option<(String, i64)> = None;
-    let mut last_transcript = std::time::Instant::now();
+    // None right after an attach: the first look is due at once.
+    let mut last_transcript: Option<std::time::Instant> = None;
     let mut last_web_agent: Option<String> = None;
     // Queued commands. The clock runs in the schedule module, not here; this
     // connection only mirrors the list, and compares a revision counter so an
@@ -1153,8 +1154,8 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
         // Follow the agent's transcript. Polled rather than watched: one of
         // the backends is a SQLite database whose commits land in a
         // write-ahead log, which no filesystem event describes usefully.
-        if last_transcript.elapsed() >= TRANSCRIPT_POLL {
-            last_transcript = std::time::Instant::now();
+        if last_transcript.is_none_or(|at| at.elapsed() >= TRANSCRIPT_POLL) {
+            let first_look = last_transcript.replace(std::time::Instant::now()).is_none();
             let agent = attached
                 .as_ref()
                 .and_then(|(session, _, _)| session.web_agent());
@@ -1177,6 +1178,15 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
                 &mut transcript_mark,
                 &mut transcript_rev,
             );
+            // The page holds back its screen view until it knows whether
+            // there is a transcript.
+            if first_look
+                && attached.is_some()
+                && transcript_rev.is_none()
+                && send_text(&mut conn, &json!({ "type": "transcriptClear" }).to_string()).is_err()
+            {
+                break;
+            }
         }
 
         // Mirror the queued commands whenever they change - added here, run,
@@ -1326,7 +1336,7 @@ fn handle_ws(app: tauri::AppHandle, mut conn: WsConn, token: String) {
                     attached = Some((session, subscription, rx));
                     transcript_mark = None;
                     transcript_rev = None;
-                    last_transcript = std::time::Instant::now();
+                    last_transcript = None;
                 } else if let Some(req) = parsed.get("submit") {
                     let id = req.get("id").and_then(Value::as_str).unwrap_or_default();
                     let target = req.get("leafId").and_then(Value::as_u64);

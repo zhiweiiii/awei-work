@@ -122,8 +122,30 @@ function canStop(): boolean {
   );
 }
 
+const INPUT_HINT = "输入命令或消息…";
+
+function currentSuggestion(): string | null {
+  return attachedId !== null &&
+    pendingSubmission === null &&
+    conv.choices.length === 0 &&
+    inputEl.value === "" &&
+    currentAttachments().length === 0 &&
+    !isTurnInFlight()
+    ? conv.suggestion
+    : null;
+}
+
+function paintSuggestion(): void {
+  const suggestion = currentSuggestion();
+  const hint = suggestion ?? INPUT_HINT;
+  if (inputEl.placeholder !== hint) inputEl.placeholder = hint;
+  inputEl.classList.toggle("suggested", suggestion !== null);
+  suggestButton.hidden = suggestion === null;
+}
+
 /** With nothing typed while the agent works, the button interrupts it. */
 function paintSendButton(): void {
+  paintSuggestion();
   window.clearTimeout(sendButtonTimer);
   const now = Date.now();
   const stoppable = canStop();
@@ -264,51 +286,13 @@ const $ = <T extends HTMLElement>(sel: string): T => {
 const app = $("#app");
 
 app.innerHTML = `
-  <div class="topbar">
-    <button id="btn-list" class="workspace-tool project-switch" type="button" aria-label="切换项目" title="切换项目，左右滑动可直接切换">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-      <span id="title" class="project-name">awei-work</span>
-      <span id="project-count" class="project-count" hidden></span>
-    </button>
-    <span id="progstatus" class="mode-chip" hidden></span>
-    <span id="thinking" class="thinking" hidden></span>
-    <span id="status" class="status" role="status"></span>
-    <button id="btn-tools" class="workspace-tool" type="button" aria-label="更多操作" title="更多操作" aria-expanded="false" aria-controls="tools">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-    </button>
-    <div id="tools" class="tools" hidden>
-      <div id="tools-head" class="tools-head"><span id="model" class="tools-model"></span></div>
-      <button id="btn-install" class="install-btn" type="button" hidden>安装到桌面，全屏打开</button>
-      <div id="agents" class="agents" hidden></div>
-      <div class="keyrow">
-        <button class="key-btn" data-ctrl="3">Ctrl+C</button>
-        <button class="key-btn" data-ctrl="4">Ctrl+D</button>
-        <button class="key-btn" data-ctrl="27">Esc</button>
-        <button class="key-btn" data-ctrl="9">Tab</button>
-        <button class="key-btn" data-seq="shift-tab">⇧Tab</button>
-        <button class="key-btn" data-seq="up">↑</button>
-        <button class="key-btn" data-seq="down">↓</button>
-        <button class="key-btn" data-ctrl="13">↵</button>
-        <button id="btn-sched" class="key-btn" type="button" aria-expanded="false">定时发送</button>
-      </div>
-      <div id="sched" class="sched" hidden>
-        <div class="sched-form">
-          <input id="sched-h" class="sched-num" type="number" min="0" max="48"
-            inputmode="numeric" placeholder="0" aria-label="小时" />
-          <span class="sched-unit">小时</span>
-          <input id="sched-m" class="sched-num" type="number" min="0" max="59"
-            inputmode="numeric" placeholder="0" aria-label="分钟" />
-          <span class="sched-unit">分钟后执行</span>
-          <button id="sched-go" class="sched-go" type="button">安排</button>
-        </div>
-        <div id="sched-list" class="sched-list"></div>
-      </div>
-    </div>
-  </div>
   <div id="thread" class="thread">
     <div id="empty-hint" class="empty-hint" hidden>
       <div class="empty-title">选择项目</div>
-      <div class="empty-sub">从顶部项目列表打开终端</div>
+      <div class="empty-sub">点左下角的按钮选择项目</div>
+    </div>
+    <div id="loading-hint" class="empty-hint loading-hint" hidden>
+      <div class="empty-sub">正在读取对话…</div>
     </div>
     <div id="stream" class="stream">
       <div id="turns" class="bubbles"></div>
@@ -317,24 +301,62 @@ app.innerHTML = `
     </div>
   </div>
   <div class="composer">
+    <span id="status" class="status" role="status"></span>
     <button id="to-bottom" class="to-bottom" hidden>回到最新 ↓</button>
     <div class="composer-panels">
     <div id="choices" class="choices" hidden></div>
     </div>
+    <div id="pinned-keys" class="pinned-keys" hidden></div>
     <div id="attachments" class="attachments" hidden></div>
     <div class="inputrow">
-      <button id="btn-image" class="img-btn" type="button" aria-label="上传图片" title="上传图片">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <circle cx="8.5" cy="9.5" r="1.5" />
-          <path d="M21 15l-5-5L5 20" />
-        </svg>
+      <button id="btn-menu" class="menu-btn" type="button" aria-haspopup="dialog">
+        <span id="menu-name" class="menu-name"></span>
+        <span id="menu-note" class="menu-note"></span>
       </button>
       <input id="image-input" type="file" accept="image/*" multiple hidden />
-      <textarea id="input" class="input" rows="1" placeholder="输入命令或消息…"
-        aria-label="命令或消息" enterkeyhint="enter" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
+      <div class="input-wrap">
+        <textarea id="input" class="input" rows="1"
+          aria-label="命令或消息" enterkeyhint="enter" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
+        <button id="btn-suggest" class="suggest-btn" type="button" aria-label="填入建议内容" hidden>填入</button>
+      </div>
       <button id="btn-send" class="send-btn" type="button" aria-label="发送消息">发送</button>
     </div>
+  </div>
+  <div id="sheet-info" class="sheet-info">
+    <span id="sheet-link"></span>
+    <span id="thinking" class="thinking" hidden></span>
+    <span id="progstatus" class="mode-chip" hidden></span>
+    <span id="model" class="tools-model"></span>
+    <div id="agents" class="agents" hidden></div>
+  </div>
+  <div id="sheet-actions" class="sheet-actions">
+    <div id="sched" class="sched" hidden>
+      <div class="sched-form">
+        <input id="sched-h" class="sched-num" type="number" min="0" max="48"
+          inputmode="numeric" placeholder="0" aria-label="小时" />
+        <span class="sched-unit">小时</span>
+        <input id="sched-m" class="sched-num" type="number" min="0" max="59"
+          inputmode="numeric" placeholder="0" aria-label="分钟" />
+        <span class="sched-unit">分钟后执行</span>
+        <button id="sched-go" class="sched-go" type="button">安排</button>
+      </div>
+      <div id="sched-list" class="sched-list"></div>
+    </div>
+    <div id="sheet-tools" class="sheet-tools">
+      <button id="btn-image" class="sheet-action" type="button">图片</button>
+      <button id="btn-sched" class="sheet-action" type="button" aria-expanded="false">定时</button>
+    </div>
+    <div id="keyrow" class="keyrow">
+      <button class="key-btn" data-ctrl="27">Esc</button>
+      <button class="key-btn" data-ctrl="9">Tab</button>
+      <button class="key-btn" data-seq="shift-tab" aria-label="Shift+Tab">⇧Tab</button>
+      <button class="key-btn" data-seq="up" aria-label="上">↑</button>
+      <button class="key-btn" data-seq="down" aria-label="下">↓</button>
+      <button class="key-btn" data-ctrl="13" aria-label="回车">↵</button>
+      <button class="key-btn" data-ctrl="3" aria-label="Ctrl+C">^C</button>
+      <button class="key-btn" data-ctrl="4" aria-label="Ctrl+D">^D</button>
+    </div>
+    <button id="btn-install" class="install-btn" type="button" hidden>安装到桌面，全屏打开</button>
   </div>
   <div id="toast" class="toast" hidden></div>
 `;
@@ -343,9 +365,11 @@ const threadEl = $("#thread") as HTMLDivElement;
 const streamEl = $("#stream") as HTMLDivElement;
 const turnsEl = $("#turns") as HTMLDivElement;
 const emptyHint = $("#empty-hint") as HTMLDivElement;
+const loadingHint = $("#loading-hint") as HTMLDivElement;
 const statusEl = $("#status") as HTMLSpanElement;
 const toastEl = $("#toast") as HTMLDivElement;
 const inputEl = $("#input") as HTMLTextAreaElement;
+const suggestButton = $("#btn-suggest") as HTMLButtonElement;
 const sendButton = $("#btn-send") as HTMLButtonElement;
 const imageButton = $("#btn-image") as HTMLButtonElement;
 const imageInputEl = $("#image-input") as HTMLInputElement;
@@ -358,8 +382,12 @@ const agentsEl = $("#agents") as HTMLDivElement;
 const thinkingEl = $("#thinking") as HTMLSpanElement;
 const toBottomEl = $("#to-bottom") as HTMLButtonElement;
 const choicesEl = $("#choices") as HTMLDivElement;
-const toolsEl = $("#tools") as HTMLDivElement;
-const toolsButton = $("#btn-tools") as HTMLButtonElement;
+const menuButton = $("#btn-menu") as HTMLButtonElement;
+const menuNameEl = $("#menu-name") as HTMLSpanElement;
+const menuNoteEl = $("#menu-note") as HTMLSpanElement;
+const linkEl = $("#sheet-link") as HTMLSpanElement;
+const keyrowEl = $("#keyrow") as HTMLDivElement;
+const pinnedKeysEl = $("#pinned-keys") as HTMLDivElement;
 const schedEl = $("#sched") as HTMLDivElement;
 const schedListEl = $("#sched-list") as HTMLDivElement;
 const schedHoursEl = $("#sched-h") as HTMLInputElement;
@@ -440,19 +468,77 @@ function paintTitle() {
   const nextText =
     mobileWorkspace.currentName() ??
     ([name, label].filter(Boolean).join(" · ") || "awei-work");
-  const nextTitle = session?.cwd ?? label ?? "awei-work";
-  const titleEl = $("#title");
-  if (titleEl.textContent !== nextText) titleEl.textContent = nextText;
-  if (titleEl.title !== nextTitle) titleEl.title = nextTitle;
+  mobileWorkspace.setTitle(nextText);
+  projectLabel = nextText;
+  paintMenuButton();
+}
+
+let projectLabel = "awei-work";
+
+/** Two characters that tell projects apart: initials of a multi-word name,
+ *  otherwise how the name starts. */
+function shortName(name: string): string {
+  const words = name.split(/[\s\-_./\\·]+/).filter(Boolean);
+  const first = Array.from(words[0] ?? name);
+  if (/[^\p{ASCII}]/u.test(first[0] ?? "")) return first.slice(0, 2).join("");
+  const letters =
+    words.length > 1 ? [first[0], Array.from(words[1])[0]] : first.slice(0, 2);
+  return letters.join("").toUpperCase();
+}
+
+/** The button carries what the top bar used to: which project, and whether
+ *  it is running, waiting for an answer, idle, or out of reach. */
+function paintMenuButton() {
+  const tone = statusEl.dataset.tone;
+  const [state, note, label] =
+    tone === "err"
+      ? ["err", "断线", statusEl.textContent]
+      : tone !== "ok"
+        ? ["warn", "", statusEl.textContent]
+        : attachedId === null
+          ? ["off", "", "未打开终端"]
+          : conv.choices.length > 0
+            ? ["ask", "待选", "等待选择"]
+            : !thinkingEl.hidden
+              ? ["run", thinkingEl.dataset.clock ?? "", "运行中"]
+              : ["idle", "", "空闲"];
+  const short = lastAttachedId === null ? "≡" : shortName(projectLabel);
+  if (menuNameEl.textContent !== short) menuNameEl.textContent = short;
+  if (menuNoteEl.textContent !== note) menuNoteEl.textContent = note;
+  if (menuButton.dataset.state !== state)
+    menuButton.dataset.state = state ?? "";
+  const full = `项目与操作，当前 ${projectLabel}，${label}`;
+  if (menuButton.getAttribute("aria-label") !== full)
+    menuButton.setAttribute("aria-label", full);
+  linkEl.textContent = state === "run" ? "" : (label ?? "");
+  linkEl.dataset.state = state;
+}
+
+/** An agent's conversation comes from its own record, sent right after the
+ *  attach. Until it is here, or known not to exist, the screen is not shown in
+ *  its place: the two look different and the page would visibly switch. */
+const RECORD_WAIT_MS = 3000;
+let recordTimer: number | null = null;
+
+function awaitRecord(waiting: boolean) {
+  if (recordTimer !== null) window.clearTimeout(recordTimer);
+  recordTimer = waiting
+    ? window.setTimeout(() => {
+        awaitRecord(false);
+        render();
+      }, RECORD_WAIT_MS)
+    : null;
+  loadingHint.hidden = !waiting;
 }
 
 function render() {
   paintTitle();
+  if (conv.choices.length > 0) loadingHint.hidden = true;
   const stick = pinnedToBottom;
   const anchor = !stick && !touching ? readingAnchor() : null;
   let contentChanged = transcript
     ? renderTranscript(transcript)
-    : renderScreenTurns();
+    : recordTimer === null && renderScreenTurns();
   // Where the unconfirmed bubble belongs depends on what it is waiting for.
   //
   // Under a transcript it is the QUESTION and #live-blocks is the reply being
@@ -827,11 +913,12 @@ function paintLiveScreen(): boolean {
   //
   //   the reply being written - the agent records a step when the step ENDS,
   //   so until then its text is only on screen (see `currentDraft`).
-  const blocks = !transcript
-    ? conv.liveBlocks
-    : conv.choices.length > 0
-      ? conv.promptBlocks
-      : [];
+  const blocks =
+    !transcript && recordTimer === null
+      ? conv.liveBlocks
+      : conv.choices.length > 0
+        ? conv.promptBlocks
+        : [];
   const draft =
     transcript && conv.choices.length === 0 ? currentDraft(transcript) : null;
   const sig = JSON.stringify([blocks, draft]);
@@ -962,6 +1049,11 @@ function forgetHeld(key: string) {
  *  true until it is not, and pushing each repaint of it into the conversation
  *  would bury the conversation in its own progress bar. */
 function paintThinking() {
+  updateThinking();
+  paintMenuButton();
+}
+
+function updateThinking() {
   if (attachedId === null || pendingAttachId !== null) {
     forgetHeld("thinking");
     thinkingEl.hidden = true;
@@ -1014,6 +1106,7 @@ function paintThinking() {
     const full = elapsed === null ? t.label : `${t.label} · ${elapsed}`;
     thinkingEl.textContent =
       t.seconds === null ? t.label : formatClock(t.seconds);
+    thinkingEl.dataset.clock = t.seconds === null ? "" : formatClock(t.seconds);
     thinkingEl.title = full;
     thinkingEl.setAttribute("aria-label", full);
   }
@@ -1649,9 +1742,32 @@ async function checkSession() {
 }
 
 const DRAFT_KEY = "awei-work-draft";
+const VIEWED_KEY = "awei-work-viewed";
+
+/** What this tab was showing before a reload. Terminal ids start over with the
+ *  desktop app, so the directory has to match too. */
+function viewedBeforeReload(live: readonly SessionInfo[]): number | null {
+  try {
+    const raw = sessionStorage.getItem(VIEWED_KEY);
+    sessionStorage.removeItem(VIEWED_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { leafId?: number; cwd?: string | null };
+    return (
+      live.find((s) => s.id === saved.leafId && s.cwd === saved.cwd)?.id ?? null
+    );
+  } catch {
+    return null;
+  }
+}
 
 function persistDraft() {
   try {
+    const viewed = knownSessions.find((s) => s.id === lastAttachedId);
+    if (viewed)
+      sessionStorage.setItem(
+        VIEWED_KEY,
+        JSON.stringify({ leafId: viewed.id, cwd: viewed.cwd }),
+      );
     if (composerLeafId !== null && inputEl.value)
       sessionStorage.setItem(
         DRAFT_KEY,
@@ -1691,6 +1807,7 @@ function setStatus(text: string, tone: "ok" | "err" | "warn" = "ok") {
   app.dataset.link = tone;
   statusEl.textContent = text;
   statusEl.dataset.tone = tone;
+  paintMenuButton();
 }
 
 let toastTimer: number | null = null;
@@ -1742,15 +1859,30 @@ function sendWorkspaceAction(action: WorkspaceAction): Promise<string | null> {
 
 const mobileWorkspace = new MobileWorkspace(
   app,
-  $("#tools-head"),
-  $("#btn-list"),
+  {
+    open: menuButton,
+    info: $("#sheet-info"),
+    actions: $("#sheet-actions"),
+    tools: $("#sheet-tools"),
+  },
   {
     attach: attachTo,
     request: sendWorkspaceAction,
     selectedLeaf: () => pendingAttachId ?? attachedId ?? lastAttachedId,
     notice: toast,
+    reload: reloadPage,
   },
 );
+
+let reloadWarnedAt = 0;
+function reloadPage(): string | null {
+  if (currentAttachments().length > 0 && Date.now() - reloadWarnedAt > 5000) {
+    reloadWarnedAt = Date.now();
+    return "未发送的图片会丢失，再点一次刷新";
+  }
+  location.reload();
+  return null;
+}
 
 function connect() {
   const mySeq = ++wsSeq;
@@ -1902,6 +2034,7 @@ function handleText(raw: unknown) {
       if (attachedId === null || pendingAttachId !== null) break;
       conv.setAgent(typeof msg.agent === "string" ? msg.agent : null);
       if (!msg.agent) {
+        awaitRecord(false);
         transcript = null;
         awaitingTranscript = [];
         lastSeen.clear();
@@ -1914,6 +2047,7 @@ function handleText(raw: unknown) {
       break;
     case "transcriptClear":
       if (attachedId === null || pendingAttachId !== null) break;
+      awaitRecord(false);
       clearStaleTranscript();
       transcript = null;
       awaitingTranscript = [];
@@ -1982,6 +2116,7 @@ function handleText(raw: unknown) {
         paintAttachments();
       }
       mobileWorkspace.syncSelection();
+      awaitRecord(typeof msg.agent === "string" && transcript === null);
       conv.setAgent(typeof msg.agent === "string" ? msg.agent : null);
       // Parse at the grid the stream is actually laid out against (the
       // owner's), not the phone's preference: the server reports it before
@@ -2004,6 +2139,7 @@ function handleText(raw: unknown) {
       if (attachedId === null || pendingAttachId !== null) break;
       if (!isTranscriptMsg(raw)) break;
       const next = raw;
+      awaitRecord(false);
       clearStaleTranscript();
       const sessionChanged =
         transcript !== null && transcript.session_id !== next.session_id;
@@ -2036,6 +2172,7 @@ function handleText(raw: unknown) {
       break;
     case "exit":
       if (attachedId !== msg.id && pendingAttachId !== msg.id) break;
+      awaitRecord(false);
       finishSubmission(false, "终端已退出，内容已保留");
       finishSchedule(false, "终端已退出，定时任务结果未确认，内容已保留");
       // The agent went with the shell; its transcript is no longer what this
@@ -2044,7 +2181,7 @@ function handleText(raw: unknown) {
         transcript = null;
         awaitingTranscript = [];
       }
-      toast("终端已退出，可从顶部重新选择项目");
+      toast("终端已退出，可点左下角的按钮重新选择项目");
       conv.note(
         msg.code === 0 ? "终端已退出" : `终端已退出，退出码 ${msg.code}`,
       );
@@ -2102,7 +2239,8 @@ function reattachTarget(live: readonly SessionInfo[]): number | null {
     setStatus("原终端已关闭，请重新选择", "warn");
     return null;
   }
-  return (live.find((s) => s.active) ?? live[0])?.id ?? null;
+  const viewed = lastAttachedId === null ? viewedBeforeReload(live) : null;
+  return viewed ?? (live.find((s) => s.active) ?? live[0])?.id ?? null;
 }
 
 const OPENING_POLL_MS = 1000;
@@ -2165,6 +2303,7 @@ function attachTo(id: number): boolean {
   pendingAttachId = id;
   emptyHint.hidden = true;
   seedPending = false;
+  awaitRecord(false);
   clearStaleTranscript();
   // Coming back to the same terminal keeps the conversation and the reading
   // position on screen until the server's copy replaces it.
@@ -2568,11 +2707,23 @@ function submit() {
 /** Grow the composer with its content, up to a few lines. */
 function autoGrow() {
   inputEl.style.height = "auto";
-  inputEl.style.height = `${Math.min(inputEl.scrollHeight, 120)}px`;
+  const border = inputEl.offsetHeight - inputEl.clientHeight;
+  inputEl.style.height = `${Math.min(inputEl.scrollHeight + border, 120)}px`;
   paintSendButton();
 }
 
 inputEl.addEventListener("input", autoGrow);
+// Keep the focus where it is, so the keyboard neither opens nor closes.
+suggestButton.addEventListener("pointerdown", (event) =>
+  event.preventDefault(),
+);
+suggestButton.addEventListener("mousedown", (event) => event.preventDefault());
+suggestButton.addEventListener("click", () => {
+  const suggestion = currentSuggestion();
+  if (suggestion === null) return;
+  inputEl.value = suggestion;
+  autoGrow();
+});
 inputEl.addEventListener("paste", (event) => {
   const items = event.clipboardData?.items;
   if (!items) return;
@@ -2595,6 +2746,7 @@ imageButton.addEventListener("click", () => {
     toast(`单次最多附加 ${MAX_ATTACHMENTS} 张图片`);
     return;
   }
+  mobileWorkspace.close();
   imageInputEl.click();
 });
 imageInputEl.addEventListener("change", () => {
@@ -2656,17 +2808,6 @@ $("#sched-go").addEventListener("click", () => {
 });
 
 const keepInputFocus = (event: Event) => event.preventDefault();
-toolsButton.addEventListener("pointerdown", keepInputFocus);
-toolsButton.addEventListener("mousedown", keepInputFocus);
-function setToolsOpen(open: boolean) {
-  toolsEl.hidden = !open;
-  toolsButton.setAttribute("aria-expanded", String(open));
-  if (!open) setSchedOpen(false);
-}
-toolsButton.addEventListener("click", () =>
-  setToolsOpen(toolsEl.hidden !== false),
-);
-threadEl.addEventListener("click", () => setToolsOpen(false));
 toBottomEl.addEventListener("pointerdown", keepInputFocus);
 toBottomEl.addEventListener("mousedown", keepInputFocus);
 toBottomEl.addEventListener("click", followToBottom);
@@ -2754,6 +2895,8 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {
   btn.addEventListener("pointerdown", keepInputFocus);
   btn.addEventListener("mousedown", keepInputFocus);
   btn.addEventListener("click", () => {
+    // In the sheet a key is one shot: get out of the way of its effect.
+    mobileWorkspace.close();
     const ctrl = btn.dataset.ctrl;
     const seq = btn.dataset.seq;
     if (ctrl) {
@@ -2769,6 +2912,22 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>(".key-btn")) {
     }
   });
 }
+
+const pinButton = document.createElement("button");
+pinButton.type = "button";
+pinButton.className = "sheet-action";
+pinButton.textContent = "固定按键";
+pinButton.setAttribute("aria-pressed", "false");
+$("#sheet-tools").append(pinButton);
+pinButton.addEventListener("click", () => {
+  const pin = pinnedKeysEl.hidden;
+  if (pin) pinnedKeysEl.append(keyrowEl);
+  else $("#sheet-tools").after(keyrowEl);
+  pinnedKeysEl.hidden = !pin;
+  pinButton.setAttribute("aria-pressed", String(pin));
+  mobileWorkspace.close();
+  if (pinnedToBottom) scrollToBottom();
+});
 
 // Keep the session list fresh while visible: the desktop opens and closes
 // terminals without the phone being told.

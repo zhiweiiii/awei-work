@@ -57,14 +57,11 @@
 }
 
 .workspace-chip[aria-pressed="true"],
+.workspace-button[aria-pressed="true"],
 .resident-project[aria-current="true"],
 .workspace-project-pick[aria-current="true"] {
   background: #202e40;
   color: #a8d1ff;
-}
-
-#btn-tools[aria-expanded="true"] {
-  color: var(--accent);
 }
 
 .workspace-tool:focus-visible,
@@ -86,53 +83,17 @@
 .resident-projects {
   display: flex;
   flex-wrap: wrap;
-  flex: none;
   gap: 6px;
-  max-height: 30%;
-  overflow-y: auto;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
 }
 
 .resident-project {
   max-width: 100%;
-  min-height: 38px;
-  padding: 0 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 40px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  text-align: start;
   border-color: var(--border);
   font-size: 13px;
-}
-
-/* The whole left side of the bar: tap for the list, swipe for the neighbour. */
-.project-switch {
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-start;
-  gap: 8px;
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.project-switch > svg {
-  flex: none;
-}
-
-.project-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-}
-
-.project-count {
-  flex: none;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 400;
 }
 
 .workspace-sheet {
@@ -141,7 +102,7 @@
   box-sizing: border-box;
   width: min(100%, 37rem);
   max-width: 100%;
-  max-height: min(42rem, calc(var(--app-height, 100dvh) - 16px));
+  max-height: calc(var(--app-height, 100dvh) - 24px);
   margin: 0 auto;
   padding: 0 0 env(safe-area-inset-bottom);
   border: 1px solid var(--border);
@@ -170,13 +131,18 @@
 }
 
 .workspace-title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  font-size: 15px;
+  overflow-wrap: anywhere;
+  font-size: 16px;
 }
 
 .workspace-body {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 12px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -232,75 +198,114 @@
   min-width: 0;
 }
 
-.workspace-group + .workspace-group {
-  margin-top: 7px;
+.workspace-body > * {
+  flex: none;
 }
 
-.workspace-group h3,
 .quota-card h3 {
   margin: 0;
   font-size: 12px;
 }
 
-.workspace-group h3 {
-  padding: 4px 6px 0;
+.workspace-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workspace-group-head > .workspace-tool {
   color: var(--muted);
+  font-weight: 400;
+}
+
+.workspace-group-name {
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+button.workspace-group-name {
+  flex: 1;
+  min-height: 40px;
+}
+
+button.workspace-group-name::before {
+  content: "▸";
+  display: inline-block;
+  width: 1.2em;
+}
+
+button.workspace-group-name[aria-expanded="true"]::before {
+  transform: rotate(90deg) translate(-0.15em, 0.25em);
+}
+
+.workspace-group-count {
+  margin-inline-start: 6px;
+  font-weight: 400;
+  opacity: 0.75;
 }
 
 .workspace-project-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 4px;
-  border-radius: 9px;
+  align-items: center;
+  border-radius: 10px;
   background: var(--out-bg);
 }
 
-.workspace-project-row:has(details[open]) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .workspace-project-pick {
-  position: relative;
+  display: grid;
+  gap: 2px;
   min-width: 0;
-  min-height: 40px;
-  padding-inline: 10px 22px;
+  min-height: 48px;
+  align-content: center;
+  padding: 6px 12px;
   text-align: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
-.workspace-resident-dot {
-  position: absolute;
-  inset-inline-end: 9px;
-  top: calc(50% - 2px);
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
+.workspace-project-name {
+  font-size: 14px;
 }
 
-.workspace-project-actions summary {
-  list-style: none;
-  cursor: pointer;
+.workspace-project-place {
+  color: var(--muted);
+  font-size: 11px;
 }
 
-.workspace-project-actions summary::-webkit-details-marker {
-  display: none;
-}
-
-.workspace-project-actions[open] summary {
-  margin-inline-start: auto;
-  display: flex;
-  width: 44px;
+.workspace-project-row > .workspace-tool {
+  min-width: 44px;
+  min-height: 48px;
 }
 
 .workspace-project-menu {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 8px 8px;
+  padding: 4px 10px 10px;
+}
+
+.workspace-project-menu .workspace-hint {
+  flex: 1 0 100%;
+}
+
+.workspace-project-menu .workspace-button {
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+
+.workspace-create {
+  min-height: 42px;
+  color: var(--accent);
 }
 
 .quota-mini {

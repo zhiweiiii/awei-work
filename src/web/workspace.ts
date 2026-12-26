@@ -18,6 +18,8 @@ type Options = {
   request: (action: WorkspaceAction) => Promise<string | null>;
   selectedLeaf: () => number | null;
   notice: (message: string) => void;
+  /** Reloads the page, or says what would be lost and waits for a second tap. */
+  reload: () => string | null;
 };
 
 function html<K extends keyof HTMLElementTagNameMap>(
@@ -141,7 +143,6 @@ export class MobileWorkspace {
   private readonly title = html("h2", "workspace-title");
   private readonly body = html("div", "workspace-body");
   private readonly feedback = html("p", "workspace-feedback");
-  private readonly strip = html("nav", "resident-projects");
   private readonly usageButton: HTMLButtonElement;
   private readonly gatewayButton: HTMLButtonElement;
   private data: WorkspaceData = {
@@ -151,7 +152,11 @@ export class MobileWorkspace {
   };
   private sessions: SessionInfo[] = [];
   private panel: Panel = "projects";
-  private group: string | null = null;
+  private projectTitle = "awei-work";
+  /** Folded groups and the project whose actions are open: kept here because
+   *  every update from the desktop redraws the list. */
+  private readonly folded = new Set<string>();
+  private expanded: number | null = null;
   private agent: GatewayAgent = "claude";
   private scope: "project" | "global" = "project";
   private gatewaySelection: string | null = null;
@@ -159,43 +164,53 @@ export class MobileWorkspace {
   private busy = false;
   private snapshotKey = "";
   private usageKey = "";
-  private stripKey = "";
-  private residents: WorkspaceProject[] = [];
-  private count: HTMLElement = html("span");
+  private readonly back: HTMLButtonElement;
 
   constructor(
     app: HTMLElement,
-    toolbar: HTMLElement,
-    private readonly projectsButton: HTMLButtonElement,
+    private readonly slots: {
+      open: HTMLButtonElement;
+      info: HTMLElement;
+      actions: HTMLElement;
+      tools: HTMLElement;
+    },
     private readonly options: Options,
   ) {
     this.dialog.setAttribute("aria-labelledby", "mobile-workspace-title");
     this.title.id = "mobile-workspace-title";
-    this.strip.setAttribute("aria-label", "常驻项目");
-    this.strip.hidden = true;
-    this.usageButton = button(
-      "用量",
-      () => this.open("usage"),
-      "workspace-tool",
-    );
+    this.usageButton = button("用量", () => this.open("usage"), "sheet-action");
     this.usageButton.setAttribute("aria-label", "模型用量");
     this.usageButton.hidden = true;
     this.gatewayButton = button(
       "网关",
       () => this.open("gateway"),
+      "sheet-action",
+    );
+    slots.tools.append(this.usageButton, this.gatewayButton);
+    this.back = button("返回", () => this.open("projects"), "workspace-tool");
+    const close = button("关闭", () => this.dialog.close(), "workspace-tool");
+    const reload = button(
+      "刷新",
+      () => {
+        const warning = this.options.reload();
+        if (warning) this.showFeedback(warning, true);
+      },
       "workspace-tool",
     );
-    toolbar.append(this.usageButton, this.gatewayButton);
-    const close = button("关闭", () => this.dialog.close(), "workspace-tool");
+    reload.setAttribute("aria-label", "刷新页面");
     const head = html("header", "workspace-sheet-head");
-    head.append(this.title, close);
+    head.append(this.back, this.title, reload, close);
     this.feedback.hidden = true;
     this.feedback.setAttribute("role", "status");
-    this.dialog.append(head, this.feedback, this.strip, this.body);
+    this.dialog.append(
+      head,
+      slots.info,
+      this.feedback,
+      this.body,
+      slots.actions,
+    );
     app.append(this.dialog);
-    this.count = projectsButton.querySelector("#project-count") ?? this.count;
-    projectsButton.addEventListener("click", () => this.open("projects"));
-    this.watchSwipe();
+    slots.open.addEventListener("click", () => this.open("projects"));
     this.dialog.addEventListener("click", (event) => {
       if (event.target !== this.dialog) return;
       const box = this.dialog.getBoundingClientRect();
@@ -213,7 +228,6 @@ export class MobileWorkspace {
     this.usageKey = nextUsage;
     this.data = data;
     if (usageChanged) this.updateUsageButton();
-    if (workspaceChanged) this.updateStrip();
     if (
       this.dialog.open &&
       !this.body.querySelector("form") &&
@@ -236,51 +250,24 @@ export class MobileWorkspace {
   }
 
   syncSelection() {
-    this.updateStrip();
     if (this.dialog.open && this.panel !== "usage") this.renderPanel();
+  }
+
+  setTitle(title: string) {
+    if (this.projectTitle === title) return;
+    this.projectTitle = title;
+    if (this.dialog.open && this.panel === "projects")
+      this.title.textContent = title;
+  }
+
+  close() {
+    this.dialog.close();
   }
 
   /** Name of the project being viewed, once the desktop has sent its list. */
   currentName(): string | null {
     const snapshot = this.data.workspace;
     return (snapshot && this.currentProject(snapshot)?.name) ?? null;
-  }
-
-  /** Swipe the project name to go to the neighbouring resident project. */
-  private watchSwipe() {
-    let start: { x: number; y: number } | null = null;
-    this.projectsButton.addEventListener(
-      "touchstart",
-      (event) => {
-        const touch = event.touches.length === 1 ? event.touches[0] : null;
-        start = touch ? { x: touch.clientX, y: touch.clientY } : null;
-      },
-      { passive: true },
-    );
-    this.projectsButton.addEventListener(
-      "touchend",
-      (event) => {
-        const touch = event.changedTouches[0];
-        if (!start || !touch) return;
-        const dx = touch.clientX - start.x;
-        const dy = touch.clientY - start.y;
-        start = null;
-        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 2) return;
-        event.preventDefault();
-        this.step(dx < 0 ? 1 : -1);
-      },
-      { passive: false },
-    );
-  }
-
-  private step(offset: number) {
-    const snapshot = this.data.workspace;
-    const active = snapshot && this.currentProject(snapshot);
-    const index = this.residents.findIndex(({ id }) => id === active?.id);
-    const next = index < 0 ? undefined : this.residents[index + offset];
-    if (next) this.activate(next.activeLeafId);
-    else
-      this.options.notice(offset > 0 ? "已是最后一个项目" : "已是第一个项目");
   }
 
   private currentProject(snapshot: WorkspaceSnapshot) {
@@ -299,10 +286,15 @@ export class MobileWorkspace {
     this.panel = panel;
     this.gatewaySelection = null;
     this.feedback.hidden = true;
-    if (panel === "projects" && this.group === null)
-      this.group = this.data.workspace?.activeGroupId ?? "";
     this.renderPanel();
-    if (!this.dialog.open) this.dialog.showModal();
+    if (this.dialog.open) return;
+    // Closing hands the focus back, which would raise the keyboard again.
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    this.expanded = null;
+    this.renderPanel();
+    this.dialog.showModal();
+    this.body.scrollTop = 0;
   }
 
   private activate(leaf: number) {
@@ -314,14 +306,8 @@ export class MobileWorkspace {
     this.syncSelection();
   }
 
-  private updateStrip() {
-    const snapshot = this.data.workspace;
-    if (!snapshot) {
-      this.residents = [];
-      this.stripKey = "";
-      this.paintSwitch(0);
-      return;
-    }
+  /** The desktop's pinned projects, plus the one being viewed. */
+  private residents(snapshot: WorkspaceSnapshot): WorkspaceProject[] {
     const active = this.currentProject(snapshot);
     const byId = new Map(
       snapshot.projects.map((project) => [project.id, project]),
@@ -332,44 +318,7 @@ export class MobileWorkspace {
       while (index >= 0 && visible[index]?.groupId !== active.groupId) index--;
       visible.splice(index < 0 ? visible.length : index + 1, 0, active);
     }
-    const key = JSON.stringify([
-      active?.id,
-      visible.map(({ id, groupId, name, activeLeafId }) => [
-        id,
-        groupId,
-        name,
-        activeLeafId,
-      ]),
-    ]);
-    if (this.stripKey === key) return;
-    this.stripKey = key;
-    this.residents = visible;
-    this.paintSwitch(visible.findIndex(({ id }) => id === active?.id) + 1);
-    this.strip.replaceChildren(
-      ...visible.map((project) => {
-        const selected = project.id === active?.id;
-        const element = button(
-          project.name,
-          () => this.activate(project.activeLeafId),
-          "resident-project",
-        );
-        element.setAttribute("aria-label", project.name);
-        element.setAttribute("aria-current", selected ? "true" : "false");
-        return element;
-      }),
-    );
-  }
-
-  private paintSwitch(position: number) {
-    const total = this.residents.length;
-    this.count.hidden = total < 2 || position < 1;
-    this.count.textContent = `${position}/${total}`;
-    this.strip.hidden = this.panel !== "projects" || total < 2;
-    const name = this.currentName();
-    this.projectsButton.setAttribute(
-      "aria-label",
-      name ? `切换项目，当前 ${name}` : "切换项目",
-    );
+    return visible;
   }
 
   private updateUsageButton() {
@@ -384,11 +333,14 @@ export class MobileWorkspace {
 
   private renderPanel() {
     this.title.textContent = {
-      projects: "项目",
+      projects: this.projectTitle,
       usage: "模型用量",
       gateway: "模型网关",
     }[this.panel];
-    this.strip.hidden = this.panel !== "projects" || this.residents.length < 2;
+    const main = this.panel === "projects";
+    this.back.hidden = main;
+    this.slots.info.hidden = !main;
+    this.slots.actions.hidden = !main;
     const scroll = this.body.scrollTop;
     if (this.panel === "usage") this.renderUsage();
     else if (this.panel === "gateway") this.renderGateway();
@@ -429,53 +381,99 @@ export class MobileWorkspace {
       return;
     }
     const selected = this.currentProject(snapshot);
-    const groups = snapshot.groups;
-    if (this.group && !groups.some((group) => group.id === this.group))
-      this.group = "";
-    const filter = html("nav", "workspace-groups");
-    filter.setAttribute("aria-label", "分组");
-    for (const group of [{ id: "", name: "全部" }, ...groups]) {
-      const chip = button(
-        group.name,
-        () => {
-          this.group = group.id;
-          this.body.scrollTop = 0;
-          this.renderPanel();
-        },
-        "workspace-chip",
-      );
-      chip.setAttribute("aria-pressed", String(this.group === group.id));
-      filter.append(chip);
-    }
-    const controls = html("div", "workspace-tools");
-    controls.append(button("新建分组", () => this.editGroup()));
-    const currentGroup = groups.find((group) => group.id === this.group);
-    if (currentGroup)
-      controls.append(button("重命名分组", () => this.editGroup(currentGroup)));
-    const projects = html("div", "workspace-project-list");
-    for (const group of groups.filter(
-      (group) => !this.group || this.group === group.id,
-    )) {
-      const section = html("section", "workspace-group");
-      if (!this.group) section.append(html("h3", "", group.name));
-      const members = snapshot.projects.filter(
-        (project) => project.groupId === group.id,
-      );
-      if (!members.length)
-        section.append(html("p", "workspace-hint", "暂无项目"));
-      for (const project of members) {
-        section.append(
-          this.projectRow(project, project.id === selected?.id, snapshot),
+    const sections: HTMLElement[] = [];
+    const residents = this.residents(snapshot);
+    if (residents.length > 1 && snapshot.projects.length > residents.length) {
+      const strip = html("nav", "resident-projects");
+      strip.setAttribute("aria-label", "常驻项目");
+      for (const project of residents) {
+        const item = button(
+          project.name,
+          () => this.activate(project.activeLeafId),
+          "resident-project",
         );
+        item.setAttribute(
+          "aria-current",
+          project.id === selected?.id ? "true" : "false",
+        );
+        strip.append(item);
       }
-      projects.append(section);
+      const section = html("section", "workspace-group");
+      section.append(html("h3", "workspace-group-name", "常驻"), strip);
+      sections.push(section);
     }
-    this.body.replaceChildren(filter, controls, projects);
+    const known = new Set(snapshot.groups.map((group) => group.id));
+    for (const group of snapshot.groups)
+      sections.push(
+        this.groupSection(
+          group,
+          snapshot.projects.filter((project) => project.groupId === group.id),
+          selected?.id,
+          snapshot,
+          true,
+        ),
+      );
+    const loose = snapshot.projects.filter(
+      (project) => !known.has(project.groupId),
+    );
+    if (loose.length)
+      sections.push(
+        this.groupSection(
+          { id: "", name: "未分组" },
+          loose,
+          selected?.id,
+          snapshot,
+          false,
+        ),
+      );
+    const create = button("＋ 新建分组", () => this.editGroup(create));
+    create.classList.add("workspace-create");
+    this.body.replaceChildren(...sections, create);
   }
 
-  private editGroup(group?: { id: string; name: string }) {
-    const existing = this.body.querySelector("form");
-    if (existing) existing.remove();
+  private groupSection(
+    group: { id: string; name: string },
+    members: WorkspaceProject[],
+    selected: number | undefined,
+    snapshot: WorkspaceSnapshot,
+    editable: boolean,
+  ) {
+    const section = html("section", "workspace-group");
+    const head = html("div", "workspace-group-head");
+    const list = html("div", "workspace-project-list");
+    const fold = button(
+      group.name,
+      () => {
+        if (!this.folded.delete(group.id)) this.folded.add(group.id);
+        paint();
+      },
+      "workspace-group-name",
+    );
+    fold.append(html("span", "workspace-group-count", String(members.length)));
+    const paint = () => {
+      list.hidden = this.folded.has(group.id);
+      fold.setAttribute("aria-expanded", String(!list.hidden));
+    };
+    paint();
+    head.append(fold);
+    if (editable) {
+      const rename = button(
+        "重命名",
+        () => this.editGroup(head, group),
+        "workspace-tool",
+      );
+      rename.setAttribute("aria-label", `重命名分组 ${group.name}`);
+      head.append(rename);
+    }
+    if (!members.length) list.append(html("p", "workspace-hint", "暂无项目"));
+    for (const project of members)
+      list.append(this.projectRow(project, project.id === selected, snapshot));
+    section.append(head, list);
+    return section;
+  }
+
+  private editGroup(anchor: HTMLElement, group?: { id: string; name: string }) {
+    this.body.querySelector("form")?.remove();
     const form = html("form", "workspace-edit");
     const input = html("input", "workspace-control");
     input.type = "text";
@@ -489,7 +487,10 @@ export class MobileWorkspace {
     form.append(
       input,
       save,
-      button("取消", () => form.remove()),
+      button("取消", () => {
+        form.remove();
+        this.renderPanel();
+      }),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -508,7 +509,7 @@ export class MobileWorkspace {
         else save.disabled = false;
       });
     });
-    this.body.querySelector(".workspace-tools")?.after(form);
+    anchor.after(form);
     input.focus();
     input.select();
   }
@@ -520,59 +521,76 @@ export class MobileWorkspace {
   ) {
     const row = html("div", "workspace-project-row");
     const pick = button(
-      project.name,
+      "",
       () => this.activate(project.activeLeafId),
       "workspace-project-pick",
     );
     pick.setAttribute("aria-current", active ? "true" : "false");
-    if (snapshot.residentIds.includes(project.id))
-      pick.append(html("span", "workspace-resident-dot"));
+    pick.append(html("span", "workspace-project-name", project.name));
+    const place = [
+      this.directory(project.activeLeafId),
+      project.leafIds.length > 1 ? `${project.leafIds.length} 个终端` : "",
+    ].filter(Boolean);
+    if (place.length)
+      pick.append(html("span", "workspace-project-place", place.join(" · ")));
     row.append(pick);
-    if (project.leafIds.length > 1 || snapshot.groups.length > 1) {
-      const details = html("details", "workspace-project-actions");
-      const summary = html("summary", "workspace-tool", "···");
-      summary.setAttribute("aria-label", `${project.name} 的分屏和分组操作`);
-      details.append(summary);
-      const actions = html("div", "workspace-project-menu");
-      if (project.leafIds.length > 1) {
-        project.leafIds.forEach((leaf, index) => {
-          const session = this.sessions.find((item) => item.id === leaf);
-          const directory = session?.cwd?.split(/[\\/]/).filter(Boolean).pop();
-          actions.append(
-            button(
-              `终端 ${index + 1}${directory ? ` · ${directory}` : ""}`,
-              () => this.activate(leaf),
-            ),
-          );
-        });
-      }
-      if (snapshot.groups.length > 1) {
-        const move = html("select", "workspace-control");
-        move.setAttribute("aria-label", `移动 ${project.name} 到分组`);
-        const placeholder = html("option", "", "移动到分组…");
-        placeholder.value = "";
-        move.append(placeholder);
-        for (const group of snapshot.groups) {
-          if (group.id === project.groupId) continue;
-          const option = html("option", "", group.name);
-          option.value = group.id;
-          move.append(option);
-        }
-        move.addEventListener("change", () => {
-          if (move.value)
-            void this.perform({
-              kind: "moveProject",
-              projectId: project.id,
-              groupId: move.value,
-            });
-          move.value = "";
-        });
-        actions.append(move);
-      }
-      details.append(actions);
-      row.append(details);
+    const targets = snapshot.groups.filter(
+      (group) => group.id !== project.groupId,
+    );
+    if (project.leafIds.length < 2 && !targets.length) return row;
+    const menu = html("div", "workspace-project-menu");
+    const more = button(
+      "···",
+      () => {
+        this.expanded = this.expanded === project.id ? null : project.id;
+        this.renderPanel();
+      },
+      "workspace-tool",
+    );
+    more.setAttribute("aria-label", `${project.name} 的终端和分组操作`);
+    more.setAttribute("aria-expanded", String(this.expanded === project.id));
+    row.append(more);
+    if (this.expanded !== project.id) return row;
+    if (project.leafIds.length > 1) {
+      menu.append(html("span", "workspace-hint", "打开终端"));
+      project.leafIds.forEach((leaf, index) => {
+        const place = this.directory(leaf);
+        const item = button(`${index + 1}${place ? ` · ${place}` : ""}`, () =>
+          this.activate(leaf),
+        );
+        item.setAttribute(
+          "aria-pressed",
+          String(leaf === this.options.selectedLeaf()),
+        );
+        menu.append(item);
+      });
     }
+    if (targets.length) {
+      menu.append(html("span", "workspace-hint", "移到分组"));
+      for (const group of targets)
+        menu.append(
+          button(
+            group.name,
+            () =>
+              void this.perform({
+                kind: "moveProject",
+                projectId: project.id,
+                groupId: group.id,
+              }).then((done) => {
+                if (done) this.expanded = null;
+              }),
+          ),
+        );
+    }
+    row.append(menu);
     return row;
+  }
+
+  private directory(leaf: number): string {
+    const session = this.sessions.find((item) => item.id === leaf);
+    return (
+      session?.cwd?.split(/[\\/]/).filter(Boolean).slice(-2).join("/") ?? ""
+    );
   }
 
   private renderGateway() {
