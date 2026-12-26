@@ -51,9 +51,11 @@ body {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  padding-top: calc(8px + env(safe-area-inset-top));
+  position: relative;
+  z-index: 30;
+  gap: 5px;
+  padding: 1px 4px;
+  padding-top: calc(1px + env(safe-area-inset-top));
   background: var(--sheet-bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -76,6 +78,21 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Connected is the normal state: a dot is enough. Anything else says so. */
+.status[data-tone="ok"] {
+  width: 8px;
+  height: 8px;
+  max-width: none;
+  border-radius: 50%;
+  background: #3fb950;
+  font-size: 0;
+}
+/* The spinner already shows a live link; a broken one makes the rest stale. */
+.thinking:not([hidden]) ~ .status[data-tone="ok"],
+#app[data-link="err"] .topbar > :is(.mode-chip, .thinking),
+#app[data-link="warn"] .topbar > :is(.mode-chip, .thinking) {
+  display: none;
 }
 .status[data-tone="err"] {
   color: #f85149;
@@ -241,23 +258,39 @@ body {
   flex: 0 1 auto;
 }
 
-.composer-actions {
+/* Drops over the conversation instead of pushing it down. */
+.tools {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(var(--app-height, 100dvh) * 0.6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 10px 10px;
+  background: var(--sheet-bg);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.tools-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 0 6px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 
-.composer-hint {
-  flex-shrink: 0;
-  padding-bottom: 6px;
-  font-size: 10px;
+.tools-model {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
-}
-
-#app[data-compact="true"] .composer-hint {
-  display: none;
+  font-family: var(--mono);
+  font-size: 11px;
 }
 
 #app[data-keyboard="true"] .composer {
@@ -266,21 +299,8 @@ body {
 
 .keyrow {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-  flex: 1;
-  min-width: 0;
-  padding-bottom: 3px;
-}
-.keyrow::-webkit-scrollbar {
-  height: 3px;
-}
-.keyrow::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 4px;
 }
 .key-btn {
   min-height: 40px;
@@ -427,7 +447,7 @@ body {
   font-weight: 700;
   display: grid;
   place-items: center;
-  touch-action: manipulation;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -437,11 +457,6 @@ body {
 }
 .send-btn:active {
   background: #79b8ff;
-}
-
-.send-btn[data-sent="true"] {
-  background: #7ee787;
-  font-size: 19px;
 }
 
 /* ── Empty state ─────────────────────────────────────────────────────── */
@@ -471,11 +486,6 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .status { transition: color 160ms ease-out; }
   .send-btn { transition: background-color 160ms ease-out; }
-  .send-btn[data-sent="true"] { animation: send-confirmed 160ms ease-out; }
-  @keyframes send-confirmed {
-    from { transform: scale(0.94); }
-    to { transform: scale(1); }
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -503,29 +513,13 @@ body {
 /* The fixed furniture a full-screen tool pins to the bottom of its screen
    (model, usage, key hints). It is not something anyone said, so it is a
    label here rather than a bubble, and it does not move with the thread. */
-.progstatus {
-  flex-shrink: 0;
-  padding: 4px 2px 7px;
-  color: var(--muted);
-  font-size: 10px;
-  font-family: var(--mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ── Running-agent strip ──────────────────────────────────────────────── */
-/* The tab strip a full-screen tool pins to the bottom (Claude Code's running
-   subagents). It is activity, not conversation, so it is a chip row above the
-   composer rather than a bubble, and it does not move with the thread. */
+/* Claude Code's running subagents. Kept in the menu: the row comes and goes
+   with the program's own footer, and would push the conversation around. */
 .agents {
-  flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 4px 10px;
-  overflow-x: auto;
-  background: rgba(139, 92, 246, 0.05);
-  border-bottom: 1px solid var(--border);
 }
 
 .agent-chip {
@@ -567,14 +561,11 @@ body {
 /* Of everything a tool pins to its status bar, the mode is the one piece that
    changes what sending a message DOES ("auto-accept edits on", opencode's
    "Build"). It reads first and is set apart from the rest of the readout. */
-.progstatus {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .mode-chip {
   flex-shrink: 0;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 7px;
   border-radius: 999px;
   background: rgba(88, 166, 255, 0.16);
@@ -585,13 +576,6 @@ body {
   white-space: nowrap;
 }
 
-.status-rest {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ── Working indicator ───────────────────────────────────────────────── */
 /* What the program is doing right now, and for how long. A state, not
    something anyone said: it sits above the composer and is replaced in place,
@@ -599,8 +583,10 @@ body {
 .thinking {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 4px 8px;
+  gap: 5px;
+  flex-shrink: 0;
+  min-width: calc(4ch + 13px);
+  max-width: 8em;
   color: var(--muted);
   font-size: 11px;
   font-family: var(--mono);
@@ -740,7 +726,7 @@ body {
    the desktop shows. Both halves are read from the agent's own record, so this
    is a rendering of declared data, not a parse of a screen. */
 .tool {
-  margin: 7px 0;
+  margin: 2px 0;
   border-left: 2px solid var(--border);
   padding-left: 8px;
 }
@@ -756,11 +742,16 @@ body {
 
 .tool-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
+  min-height: 32px;
   font-family: var(--mono);
   font-size: 11.5px;
+  list-style: none;
+  cursor: pointer;
+}
+.tool-head::-webkit-details-marker {
+  display: none;
 }
 
 .tool-name {
@@ -769,10 +760,14 @@ body {
   flex-shrink: 0;
 }
 
-.tool-state {
-  margin-left: auto;
+.tool-state,
+.tool-count {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: 10px;
+}
+.tool-state {
+  margin-left: auto;
 }
 
 .tool.failed .tool-state {
@@ -782,12 +777,17 @@ body {
   color: #f85149;
 }
 
-/* The command itself. It wraps rather than scrolls: it is one line of text,
-   and a truncated command tells you nothing about what ran. */
+/* The command itself: one line until the row is opened. */
 .tool-subject {
   color: var(--muted);
-  overflow-wrap: anywhere;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool[open] .tool-subject {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* What it printed. A grid like any other program output, so it scrolls inside
@@ -806,7 +806,7 @@ body {
   overflow-wrap: normal;
   word-break: normal;
   overflow-x: auto;
-  max-height: 280px;
+  max-height: 180px;
 }
 
 .tool-more {
@@ -1072,21 +1072,15 @@ body {
   overflow-x: auto;
 }
 
-.tool-result > summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
-  min-height: 36px;
-  padding: 8px 0;
-}
-
-.tool-result[open] > summary {
-  color: var(--fg);
-}
-
-.tool-actions {
+.tool-result {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-bottom: 6px;
+}
+.tool-result > .tool-out,
+.tool-result > .tool-more {
+  align-self: stretch;
 }
 
 .md-table-wrap {
@@ -1159,4 +1153,9 @@ summary:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* The reply as it is being written, before the record has its Markdown. */
+.turn-text.draft {
+  white-space: pre-wrap;
 }

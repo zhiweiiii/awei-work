@@ -163,7 +163,7 @@ export class MobileWorkspace {
 
   constructor(
     app: HTMLElement,
-    topbar: HTMLElement,
+    toolbar: HTMLElement,
     projectsButton: HTMLButtonElement,
     private readonly options: Options,
   ) {
@@ -183,9 +183,9 @@ export class MobileWorkspace {
       () => this.open("gateway"),
       "workspace-tool",
     );
-    topbar.insertBefore(this.usageButton, topbar.lastElementChild);
-    topbar.insertBefore(this.gatewayButton, topbar.lastElementChild);
-    topbar.after(this.strip);
+    toolbar.append(this.usageButton, this.gatewayButton);
+    projectsButton.after(this.strip);
+    new ResizeObserver(() => this.revealCurrent()).observe(this.strip);
     const close = button("关闭", () => this.dialog.close(), "workspace-tool");
     const head = html("header", "workspace-sheet-head");
     head.append(this.title, close);
@@ -313,6 +313,10 @@ export class MobileWorkspace {
         return element;
       }),
     );
+    this.revealCurrent();
+  }
+
+  private revealCurrent() {
     this.strip
       .querySelector('[aria-current="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });

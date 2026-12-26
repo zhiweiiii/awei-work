@@ -1,10 +1,5 @@
 import { copyButton } from "@/web/clipboard";
-import {
-  type Block,
-  Conversation,
-  sameMessage,
-  type Turn,
-} from "@/web/conversation";
+import { Conversation, sameMessage, type Turn } from "@/web/conversation";
 import { patchChildren } from "@/web/dom";
 import { renderMarkdown } from "@/web/markdown";
 import {
@@ -106,7 +101,6 @@ const projectDrafts = new Map<number, string>();
 const projectAttachments = new Map<number, ImageAttachment[]>();
 let composerLeafId: number | null = null;
 let submissionTimer: number | null = null;
-let sendFeedbackTimer: number | undefined;
 
 function finishSubmission(accepted: boolean, message?: string): void {
   const pending = pendingSubmission;
@@ -117,7 +111,6 @@ function finishSubmission(accepted: boolean, message?: string): void {
   sendButton.disabled = false;
   if (!accepted) {
     uncertainSubmissions.set(pending.leafId, pending);
-    resetSendFeedback();
     toast(serverMessage(message) || "发送未确认，内容已保留，请先检查终端");
     return;
   }
@@ -150,10 +143,6 @@ function finishSubmission(accepted: boolean, message?: string): void {
   if (pending.attachmentIds.length > 0) {
     removeAttachments(pending.leafId, pending.attachmentIds);
   }
-  sendButton.textContent = "✓";
-  sendButton.dataset.sent = "true";
-  sendButton.setAttribute("aria-label", "已写入终端，发送下一条消息");
-  sendFeedbackTimer = window.setTimeout(resetSendFeedback, 850);
 }
 
 const SERVER_MESSAGES: Record<string, string> = {
@@ -221,11 +210,44 @@ const app = $("#app");
 
 app.innerHTML = `
   <div class="topbar">
-    <button id="btn-list" class="workspace-tool" type="button" aria-label="切换项目">项目</button>
+    <button id="btn-list" class="workspace-tool" type="button" aria-label="切换项目" title="切换项目">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+    </button>
     <span id="title">awei-work</span>
+    <span id="progstatus" class="mode-chip" hidden></span>
+    <span id="thinking" class="thinking" hidden></span>
     <span id="status" class="status" role="status"></span>
+    <button id="btn-tools" class="workspace-tool" type="button" aria-label="更多操作" title="更多操作" aria-expanded="false" aria-controls="tools">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+    </button>
+    <div id="tools" class="tools" hidden>
+      <div id="tools-head" class="tools-head"><span id="model" class="tools-model"></span></div>
+      <div id="agents" class="agents" hidden></div>
+      <div class="keyrow">
+        <button class="key-btn" data-ctrl="3">Ctrl+C</button>
+        <button class="key-btn" data-ctrl="4">Ctrl+D</button>
+        <button class="key-btn" data-ctrl="27">Esc</button>
+        <button class="key-btn" data-ctrl="9">Tab</button>
+        <button class="key-btn" data-seq="shift-tab">⇧Tab</button>
+        <button class="key-btn" data-seq="up">↑</button>
+        <button class="key-btn" data-seq="down">↓</button>
+        <button class="key-btn" data-ctrl="13">↵</button>
+        <button id="btn-sched" class="key-btn" type="button" aria-expanded="false">定时发送</button>
+      </div>
+      <div id="sched" class="sched" hidden>
+        <div class="sched-form">
+          <input id="sched-h" class="sched-num" type="number" min="0" max="48"
+            inputmode="numeric" placeholder="0" aria-label="小时" />
+          <span class="sched-unit">小时</span>
+          <input id="sched-m" class="sched-num" type="number" min="0" max="59"
+            inputmode="numeric" placeholder="0" aria-label="分钟" />
+          <span class="sched-unit">分钟后执行</span>
+          <button id="sched-go" class="sched-go" type="button">安排</button>
+        </div>
+        <div id="sched-list" class="sched-list"></div>
+      </div>
+    </div>
   </div>
-  <div id="agents" class="agents" hidden></div>
   <div id="thread" class="thread">
     <div id="empty-hint" class="empty-hint" hidden>
       <div class="empty-title">选择项目</div>
@@ -240,36 +262,8 @@ app.innerHTML = `
   <div class="composer">
     <button id="to-bottom" class="to-bottom" hidden>回到最新 ↓</button>
     <div class="composer-panels">
-    <div id="thinking" class="thinking" hidden></div>
     <div id="choices" class="choices" hidden></div>
-    <div id="sched" class="sched" hidden>
-      <div class="sched-form">
-        <input id="sched-h" class="sched-num" type="number" min="0" max="48"
-          inputmode="numeric" placeholder="0" aria-label="小时" />
-        <span class="sched-unit">小时</span>
-        <input id="sched-m" class="sched-num" type="number" min="0" max="59"
-          inputmode="numeric" placeholder="0" aria-label="分钟" />
-        <span class="sched-unit">分钟后执行</span>
-        <button id="sched-go" class="sched-go" type="button">安排</button>
-      </div>
-      <div id="sched-list" class="sched-list"></div>
     </div>
-    <div id="progstatus" class="progstatus" hidden></div>
-    </div>
-    <div class="composer-actions">
-    <div class="keyrow">
-      <button class="key-btn" data-ctrl="3">Ctrl+C</button>
-      <button class="key-btn" data-ctrl="4">Ctrl+D</button>
-      <button class="key-btn" data-ctrl="27">Esc</button>
-      <button class="key-btn" data-ctrl="9">Tab</button>
-      <button class="key-btn" data-seq="shift-tab">⇧Tab</button>
-      <button class="key-btn" data-seq="up">↑</button>
-      <button class="key-btn" data-seq="down">↓</button>
-      <button class="key-btn" data-ctrl="13">↵</button>
-    </div>
-      <button id="btn-sched" class="key-btn" type="button" aria-expanded="false">定时发送</button>
-    </div>
-    <div class="composer-hint">回车换行 · 按键可横滑 · Ctrl+Enter 发送</div>
     <div id="attachments" class="attachments" hidden></div>
     <div class="inputrow">
       <button id="btn-image" class="img-btn" type="button" aria-label="上传图片" title="上传图片">
@@ -301,11 +295,14 @@ const imageInputEl = $("#image-input") as HTMLInputElement;
 const attachmentsEl = $("#attachments") as HTMLDivElement;
 const liveBlocksEl = $("#live-blocks") as HTMLDivElement;
 const pendingEl = $("#pending") as HTMLDivElement;
-const progStatusEl = $("#progstatus") as HTMLDivElement;
+const modeEl = $("#progstatus") as HTMLSpanElement;
+const modelEl = $("#model") as HTMLSpanElement;
 const agentsEl = $("#agents") as HTMLDivElement;
-const thinkingEl = $("#thinking") as HTMLDivElement;
+const thinkingEl = $("#thinking") as HTMLSpanElement;
 const toBottomEl = $("#to-bottom") as HTMLButtonElement;
 const choicesEl = $("#choices") as HTMLDivElement;
+const toolsEl = $("#tools") as HTMLDivElement;
+const toolsButton = $("#btn-tools") as HTMLButtonElement;
 const schedEl = $("#sched") as HTMLDivElement;
 const schedListEl = $("#sched-list") as HTMLDivElement;
 const schedHoursEl = $("#sched-h") as HTMLInputElement;
@@ -482,62 +479,75 @@ function proseNode(text: string): HTMLElement {
   return body;
 }
 
-/** One tool call, where it ran: what was invoked and what it printed.
- *
- *  Both halves come from the agent's own record — the call and its result are
- *  separate entries linked by an id — so nothing here is recognised off a
- *  screen or matched by text. */
-function toolNode(
-  part: Extract<TranscriptPart, { kind: "tool" }>,
-): HTMLElement {
-  const box = document.createElement("div");
-  box.className = part.failed ? "tool failed" : "tool";
+type ToolPart = Extract<TranscriptPart, { kind: "tool" }>;
 
-  const head = document.createElement("div");
+/** Whether `next` repeats `prev` closely enough to share its row. A clipped or
+ *  missing subject does not identify the command, so the output must match. */
+function repeatsTool(prev: ToolPart, next: ToolPart): boolean {
+  if (prev.name !== next.name || prev.subject !== next.subject) return false;
+  if (next.subject && !next.subject.endsWith("…")) return true;
+  return next.output != null && sameToolResult(prev, next);
+}
+
+function sameToolResult(a: ToolPart, b: ToolPart): boolean {
+  return (
+    a.output === b.output && a.failed === b.failed && a.elided === b.elided
+  );
+}
+
+function toolState(runs: ToolPart[]): string {
+  const last = runs[runs.length - 1];
+  if (last.output == null && !last.failed) return "等待结果";
+  const failures = runs.filter((run) => run.failed).length;
+  if (failures > 0) return runs.length === 1 ? "失败" : `${failures} 次失败`;
+  const lines =
+    (last.output ? last.output.split("\n").length : 0) + (last.elided ?? 0);
+  return lines > 0 ? `${lines} 行` : "无输出";
+}
+
+/** One command on one line; what it printed is behind a tap. Consecutive runs
+ *  of the same command share the row, and identical results are shown once. */
+function toolNode(runs: ToolPart[]): HTMLElement {
+  const part = runs[0];
+  const box = document.createElement("details");
+  box.className = runs.some((run) => run.failed) ? "tool failed" : "tool";
+
+  const head = document.createElement("summary");
   head.className = "tool-head";
-  const name = document.createElement("span");
-  name.className = "tool-name";
-  name.textContent = part.name;
-  head.appendChild(name);
-  if (part.subject) {
-    const subject = document.createElement("span");
-    subject.className = "tool-subject";
-    subject.textContent = part.subject;
-    head.appendChild(subject);
-  }
-  const state = document.createElement("span");
-  state.className = "tool-state";
-  state.textContent = part.failed
-    ? "失败"
-    : part.output == null
-      ? "等待结果"
-      : "完成";
-  head.appendChild(state);
+  const addText = (className: string, text: string) => {
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    head.appendChild(node);
+  };
+  addText("tool-name", part.name);
+  if (part.subject) addText("tool-subject", part.subject);
+  if (runs.length > 1) addText("tool-count", `×${runs.length}`);
+  addText("tool-state", toolState(runs));
   box.appendChild(head);
 
-  if (part.output != null) {
-    const details = document.createElement("details");
-    details.className = "tool-result";
-    const summary = document.createElement("summary");
-    const lines = part.output === "" ? 0 : part.output.split("\n").length;
-    summary.textContent = `输出预览 · ${lines} 行${part.failed ? " · 执行失败" : ""}`;
+  const results = runs.filter(
+    (run, index) =>
+      run.output && (index === 0 || !sameToolResult(runs[index - 1], run)),
+  );
+  for (const run of results) {
+    const result = document.createElement("div");
+    result.className = "tool-result";
     const out = document.createElement("pre");
     out.className = "tool-out";
-    out.textContent = part.output;
-    const actions = document.createElement("div");
-    actions.className = "tool-actions";
-    actions.appendChild(
-      copyButton(() => box.querySelector(".tool-out")?.textContent ?? ""),
+    out.textContent = run.output ?? "";
+    result.append(
+      out,
+      copyButton(() => out.textContent ?? ""),
     );
-    details.append(summary, actions, out);
-    box.appendChild(details);
-  }
-  // Say what is missing rather than quietly showing less than there was.
-  if (part.elided) {
-    const more = document.createElement("div");
-    more.className = "tool-more";
-    more.textContent = `另有 ${part.elided} 行未传输，请在桌面查看完整输出`;
-    box.appendChild(more);
+    // Say what is missing rather than quietly showing less than there was.
+    if (run.elided) {
+      const more = document.createElement("div");
+      more.className = "tool-more";
+      more.textContent = `另有 ${run.elided} 行，请在桌面查看`;
+      result.appendChild(more);
+    }
+    box.appendChild(result);
   }
   return box;
 }
@@ -568,9 +578,27 @@ function paintTranscriptMessage(
   // A user turn carries no parts — its whole content is `text` — and the
   // fallback also covers a transcript from a server that predates `parts`.
   if (parts.length > 0) {
-    for (const [index, part] of parts.entries()) {
-      const item = part.kind === "text" ? proseNode(part.text) : toolNode(part);
-      item.dataset.key = `part-${index}`;
+    for (let index = 0; index < parts.length; index++) {
+      const part = parts[index];
+      const key = `part-${index}`;
+      let item: HTMLElement;
+      if (part.kind === "text") {
+        item = proseNode(part.text);
+      } else {
+        const runs = [part];
+        for (;;) {
+          const next = parts[index + 1];
+          if (
+            next?.kind !== "tool" ||
+            !repeatsTool(runs[runs.length - 1], next)
+          )
+            break;
+          runs.push(next);
+          index++;
+        }
+        item = toolNode(runs);
+      }
+      item.dataset.key = key;
       content.appendChild(item);
     }
   } else if (m.text) {
@@ -672,30 +700,35 @@ function paintLiveScreen(): boolean {
   //   a pending menu - what it is asking ("create this file", and the diff
   //   that goes in it) exists only on the screen;
   //
-  //   a turn in flight - the agent writes a step out when the step ENDS, so
-  //   until then the transcript has nothing and the reply is only on screen.
-  //   Showing it there is the difference between watching an answer arrive
-  //   and staring at a spinner until it is finished.
+  //   the reply being written - the agent records a step when the step ENDS,
+  //   so until then its text is only on screen (see `currentDraft`).
   const blocks = !transcript
     ? conv.liveBlocks
     : conv.choices.length > 0
       ? conv.promptBlocks
-      : isTurnInFlight()
-        ? unsettledBlocks(transcript)
-        : [];
-  const sig = JSON.stringify(blocks);
+      : [];
+  const draft =
+    transcript && conv.choices.length === 0 ? currentDraft(transcript) : null;
+  const sig = JSON.stringify([blocks, draft]);
   if (liveBlocksEl.dataset.sig !== sig) {
     liveBlocksEl.dataset.sig = sig;
     bubblesChanged = true;
-    patchChildren(
-      liveBlocksEl,
-      blocks.map((b) => {
-        const node = document.createElement("div");
-        node.className = b.role === "user" ? "turn sent" : outputClass(b.lines);
-        node.textContent = b.lines.join("\n");
-        return node;
-      }),
-    );
+    const items = blocks.map((b) => {
+      const node = document.createElement("div");
+      node.className = b.role === "user" ? "turn sent" : outputClass(b.lines);
+      node.textContent = b.lines.join("\n");
+      return node;
+    });
+    if (draft !== null) {
+      const node = document.createElement("div");
+      node.className = "turn output transcript";
+      const text = document.createElement("div");
+      text.className = "turn-text draft";
+      text.textContent = draft;
+      node.appendChild(text);
+      items.push(node);
+    }
+    patchChildren(liveBlocksEl, items);
   }
 
   // Sent, but not yet accounted for by whichever source owns the conversation.
@@ -717,39 +750,16 @@ function paintLiveScreen(): boolean {
     );
   }
 
-  // The program's status furniture, as a label rather than a bubble. The mode
-  // leads it: of everything pinned to a status bar, the mode is the one piece
-  // that changes what sending a message DOES, so it reads first and is styled
-  // apart from the rest.
-  // The transcript states the mode and the model; the screen only ever
-  // guessed at them from a status bar it had to find first.
+  // Of everything a program pins to its status bar, only the mode changes what
+  // sending a message DOES, so it stays in view; the rest is behind the menu.
   // The transcript states these; the screen only ever guessed them off a
   // status bar it had to find first, so its half is what needs holding.
   const mode = transcript?.mode ?? held("mode", conv.mode);
   const status = transcript?.model ?? held("status", conv.status);
-  const label = mode && status ? `${mode} · ${status}` : (mode ?? status);
-  if (label) {
-    if (progStatusEl.dataset.sig !== label) {
-      progStatusEl.dataset.sig = label;
-      progStatusEl.replaceChildren();
-      if (mode) {
-        const chip = document.createElement("span");
-        chip.className = "mode-chip";
-        chip.textContent = mode;
-        progStatusEl.appendChild(chip);
-      }
-      if (status) {
-        const rest = document.createElement("span");
-        rest.className = "status-rest";
-        rest.textContent = status;
-        progStatusEl.appendChild(rest);
-      }
-    }
-    progStatusEl.hidden = false;
-  } else {
-    progStatusEl.hidden = true;
-    progStatusEl.dataset.sig = "";
-  }
+  if (modeEl.textContent !== (mode ?? "")) modeEl.textContent = mode ?? "";
+  modeEl.hidden = !mode;
+  if (modelEl.textContent !== (status ?? ""))
+    modelEl.textContent = status ?? "";
 
   paintThinking();
   paintChoices();
@@ -842,13 +852,12 @@ function paintThinking() {
   const working = transcript?.working;
   let t: typeof conv.thinking;
   if (working) {
-    // The transcript knows when the turn started, so this counts up on its own
-    // and never needs holding.
-    forgetHeld("thinking");
     t = {
       label: "思考中",
       seconds: Math.max(0, Math.round((Date.now() - working.since) / 1000)),
     };
+    // Between two steps neither source may report; the last value bridges it.
+    held("thinking", `${t.label}:${t.seconds}`);
   } else {
     // The screen's spinner, held across the frames that miss it.
     const seen = conv.thinking;
@@ -875,10 +884,18 @@ function paintThinking() {
   const sig = `${t.label}:${t.seconds ?? ""}`;
   if (thinkingEl.dataset.sig !== sig) {
     thinkingEl.dataset.sig = sig;
+    const elapsed = t.seconds === null ? null : formatElapsed(t.seconds);
+    const full = elapsed === null ? t.label : `${t.label} · ${elapsed}`;
     thinkingEl.textContent =
-      t.seconds === null ? t.label : `${t.label} · ${formatElapsed(t.seconds)}`;
+      t.seconds === null ? t.label : formatClock(t.seconds);
+    thinkingEl.title = full;
+    thinkingEl.setAttribute("aria-label", full);
   }
   thinkingEl.hidden = false;
+}
+
+function formatClock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function formatElapsed(seconds: number): string {
@@ -1125,62 +1142,71 @@ function isTurnInFlight(): boolean {
   );
 }
 
-/** How many transcript turns to check a screen block against. The overlap is
- *  always at the end of the conversation; scanning all of it would cost more
- *  the longer the session ran, for nothing. */
+/** How many transcript turns to check the draft against. The overlap is always
+ *  at the end of the conversation. */
 const SETTLED_LOOKBACK = 3;
+/** How much of a draft identifies it: enough to be unique, short enough to be
+ *  on screen before the rest is written. */
+const DRAFT_HEAD = 24;
+/** A row that is gone again within this time was a repaint, not a reply. */
+const DRAFT_SETTLE_MS = 350;
 
-/** Shortest screen block that may be dropped as "the transcript already has
- *  it". Below this, containment is coincidence rather than evidence. */
-const SETTLED_MIN_MATCH = 8;
+let shownDraft: string | null = null;
+let draftCandidate: { head: string; since: number } | null = null;
+let draftTimer: number | null = null;
 
-/** Screen blocks the transcript has not recorded yet.
- *
- *  The two overlap for a moment: the agent finishes a step, the screen still
- *  shows it, and the poll that will put it in the transcript has not run. Both
- *  rendering it would say everything twice, so anything the transcript already
- *  has is dropped here and the rest is shown as the turn in flight. */
-function unsettledBlocks(t: TranscriptMsg): Block[] {
-  // Cut at the newest user block on screen and keep only what follows it: the
-  // reply being written right now. Everything above it belongs to an earlier
-  // exchange the transcript already owns.
-  //
-  // This has to be positional. Deciding by text alone left pieces of the
-  // previous answer behind, because the screen version of it is not the
-  // transcript version: the TUI wraps it to the grid and draws bullets, so a
-  // substring test against the raw Markdown misses. Those leftovers then
-  // rendered into #live-blocks, which sits BELOW #turns, and the previous
-  // answer reappeared underneath the question just asked.
-  const blocks = conv.liveBlocks;
-  let start = 0;
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    if (blocks[i].role === "user") {
-      start = i + 1;
-      break;
+/** Letters and digits only: the screen draws Markdown, the record keeps it. */
+function bareText(text: string): string {
+  return text.replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** The reply being written, held steady: it appears once it has lasted, and
+ *  stays until the transcript has it, whatever single frames say. */
+function currentDraft(t: TranscriptMsg): string | null {
+  if (!isTurnInFlight()) {
+    shownDraft = null;
+    draftCandidate = null;
+    return null;
+  }
+  const recorded = t.messages
+    .slice(-SETTLED_LOOKBACK)
+    .map((message) => bareText(message.text));
+  const isRecorded = (text: string) => {
+    const head = bareText(text).slice(0, DRAFT_HEAD);
+    return head === "" || recorded.some((entry) => entry.includes(head));
+  };
+  if (shownDraft !== null && isRecorded(shownDraft)) shownDraft = null;
+  const seen = conv.draft;
+  if (seen === null || isRecorded(seen)) {
+    draftCandidate = null;
+    return shownDraft;
+  }
+  const head = bareText(seen).slice(0, DRAFT_HEAD);
+  if (shownDraft !== null) {
+    const shownHead = bareText(shownDraft).slice(0, DRAFT_HEAD);
+    if (head.startsWith(shownHead) || shownHead.startsWith(head)) {
+      if (seen.length >= shownDraft.length) shownDraft = seen;
+      return shownDraft;
     }
   }
-  // The text test stays as a second gate: the step may have landed in the
-  // transcript between the screen painting it and this render.
-  const settled = t.messages
-    .slice(-SETTLED_LOOKBACK)
-    .map((m) => collapse(m.text))
-    .filter((text) => text !== "");
-  return blocks.slice(start).filter((b) => {
-    const text = collapse(b.lines.join(" "));
-    if (text === "") return false;
-    // Only one direction is safe. A settled turn CONTAINING this block means
-    // the transcript already says everything the block does, so the block is
-    // a repeat. The reverse - the block containing a settled turn - means the
-    // screen has MORE than the transcript, which is precisely the reply still
-    // being written, and dropping it deleted the answer as it arrived: any
-    // short earlier turn ("好的", "1") is a substring of almost everything.
-    //
-    // The length floor guards what is left: a two-character block is inside
-    // half the conversation by coincidence, and showing it twice for a moment
-    // costs far less than losing it.
-    if (text.length < SETTLED_MIN_MATCH) return true;
-    return !settled.some((s) => s.includes(text));
-  });
+  if (
+    !draftCandidate ||
+    !(
+      head.startsWith(draftCandidate.head) ||
+      draftCandidate.head.startsWith(head)
+    )
+  )
+    draftCandidate = { head, since: Date.now() };
+  const wait = DRAFT_SETTLE_MS - (Date.now() - draftCandidate.since);
+  if (wait <= 0) {
+    shownDraft = seen;
+  } else if (draftTimer === null) {
+    draftTimer = window.setTimeout(() => {
+      draftTimer = null;
+      render();
+    }, wait);
+  }
+  return shownDraft;
 }
 
 /** Runs of whitespace collapsed, for tolerant comparison. */
@@ -1432,7 +1458,6 @@ if (viewport) {
     app.style.setProperty("--app-top", `${top}px`);
     app.style.setProperty("--app-left", `${left}px`);
     app.dataset.keyboard = String(window.innerHeight - height > 100);
-    app.dataset.compact = String(height < 500);
     if (heightChanged && pinnedToBottom && !touching) scrollToBottom();
   };
   const queueViewport = () => {
@@ -1537,15 +1562,9 @@ function restoreDraft(leafId: number) {
 
 function setStatus(text: string, tone: "ok" | "err" | "warn" = "ok") {
   if (statusEl.textContent === text && statusEl.dataset.tone === tone) return;
+  app.dataset.link = tone;
   statusEl.textContent = text;
   statusEl.dataset.tone = tone;
-}
-
-function resetSendFeedback() {
-  window.clearTimeout(sendFeedbackTimer);
-  sendButton.textContent = "发送";
-  delete sendButton.dataset.sent;
-  sendButton.setAttribute("aria-label", "发送消息");
 }
 
 let toastTimer: number | null = null;
@@ -1595,12 +1614,17 @@ function sendWorkspaceAction(action: WorkspaceAction): Promise<string | null> {
   });
 }
 
-const mobileWorkspace = new MobileWorkspace(app, $(".topbar"), $("#btn-list"), {
-  attach: attachTo,
-  request: sendWorkspaceAction,
-  selectedLeaf: () => pendingAttachId ?? attachedId ?? lastAttachedId,
-  notice: toast,
-});
+const mobileWorkspace = new MobileWorkspace(
+  app,
+  $("#tools-head"),
+  $("#btn-list"),
+  {
+    attach: attachTo,
+    request: sendWorkspaceAction,
+    selectedLeaf: () => pendingAttachId ?? attachedId ?? lastAttachedId,
+    notice: toast,
+  },
+);
 
 function connect() {
   const mySeq = ++wsSeq;
@@ -2008,7 +2032,6 @@ function attachTo(id: number): boolean {
     autoGrow();
     paintAttachments();
   }
-  resetSendFeedback();
   if (pendingAttachId !== id) {
     clearOpeningRetry();
     openingRetries = 0;
@@ -2403,7 +2426,6 @@ function submit() {
     leafId: attachedId,
     afterId: transcript ? lastUserId(transcript) : null,
   };
-  resetSendFeedback();
   sendButton.disabled = true;
   submissionTimer = window.setTimeout(
     () => finishSubmission(false, "发送结果未确认，内容已保留，请先检查终端"),
@@ -2506,6 +2528,17 @@ $("#sched-go").addEventListener("click", () => {
 });
 
 const keepInputFocus = (event: Event) => event.preventDefault();
+toolsButton.addEventListener("pointerdown", keepInputFocus);
+toolsButton.addEventListener("mousedown", keepInputFocus);
+function setToolsOpen(open: boolean) {
+  toolsEl.hidden = !open;
+  toolsButton.setAttribute("aria-expanded", String(open));
+  if (!open) setSchedOpen(false);
+}
+toolsButton.addEventListener("click", () =>
+  setToolsOpen(toolsEl.hidden !== false),
+);
+threadEl.addEventListener("click", () => setToolsOpen(false));
 toBottomEl.addEventListener("pointerdown", keepInputFocus);
 toBottomEl.addEventListener("mousedown", keepInputFocus);
 toBottomEl.addEventListener("click", followToBottom);
@@ -2539,16 +2572,9 @@ sendButton.addEventListener(
     );
     if (!touch) return;
     const moved = Math.hypot(touch.clientX - start.x, touch.clientY - start.y);
-    if (moved > 24) return;
-    const rect = sendButton.getBoundingClientRect();
-    const slop = 16;
-    if (
-      touch.clientX < rect.left - slop ||
-      touch.clientX > rect.right + slop ||
-      touch.clientY < rect.top - slop ||
-      touch.clientY > rect.bottom + slop
-    )
-      return;
+    // Compare with where the finger landed, never with where the button is now:
+    // the keyboard can move the composer mid-tap and the tap still counts.
+    if (moved > 44) return;
     event.preventDefault();
     lastTouchSubmitAt = performance.now();
     submit();

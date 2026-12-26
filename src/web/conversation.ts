@@ -142,6 +142,10 @@ export class Conversation {
    *  be: approving "create hello.txt" without seeing what goes in it is not a
    *  decision, it is a guess. */
   promptBlocks: Block[] = [];
+  /** The reply being written right now, as one text, or null. Only prose: tool
+   *  calls, spinners and hints come and go with every repaint, and the agent's
+   *  own record reports the tools anyway. */
+  draft: string | null = null;
   /** Diagnostics: how many alt-screen frames were seen, and how many of them
    *  were recognised as a scroll. A frame count that climbs while `scrolls`
    *  stays at 0 means the screen is being repainted in a way detectScroll does
@@ -389,6 +393,7 @@ export class Conversation {
     this.status = null;
     this.agents = [];
     this.thinking = null;
+    this.draft = null;
     this.mode = null;
     this.choices = [];
     this.promptBlocks = [];
@@ -521,6 +526,7 @@ export class Conversation {
     // merely thinking is reported as running a subagent.
     const { thinking, body, footer } = splitWorking(split.body, split.footer);
     this.thinking = thinking;
+    this.draft = menu ? null : readDraft(body, this.term.cols);
     // The footer's bottom row is the tab strip (Claude's running subagents).
     // Pull it out by position before condensing the rest into the status
     // label, so agent activity becomes its own chip instead of a status
@@ -613,6 +619,7 @@ export class Conversation {
       this.status = null;
       this.agents = [];
       this.thinking = null;
+      this.draft = null;
       this.mode = null;
       this.choices = [];
       this.promptBlocks = [];
@@ -670,6 +677,7 @@ export class Conversation {
     this.choices = [];
     this.promptBlocks = [];
     this.thinking = null;
+    this.draft = null;
     this.mode = null;
     this.status = null;
     this.agents = [];
@@ -976,6 +984,60 @@ function stripDecoration(line: string): string {
 }
 
 /** A block of screen content: one bubble. */
+const REPLY_LEAD = /^\s{0,2}[●⏺•]\s+(?=\S)/u;
+const TOOL_RESULT_LEAD = /^\s*[⎿└]/u;
+/** How the agents title a tool call: `Bash(ls)`, "Ran 2 shell commands". */
+const TOOL_TITLE =
+  /^(?:[A-Z][\w-]*\(|(?:Ran|Running|Read|Reading|Searched|Searching|Listed|Listing|Explored|Exploring|Edited|Editing|Added|Deleted|Updated|Updating|Wrote|Writing|Called|Calling|Waited|Waiting|Fetched|Fetching)\b)|\(ctrl\+/;
+
+/** The newest reply on screen: its bulleted row and the indented rows below,
+ *  up to the first tool call. Rows the grid wrapped are joined back. */
+function readDraft(screen: string[], cols: number): string | null {
+  // The input box can still be here: its rule, then the prompt row.
+  let box = screen.length - 1;
+  while (
+    box >= 0 &&
+    !(isRule(screen[box]) && USER_MARK.test((screen[box + 1] ?? "").trim()))
+  )
+    box--;
+  const body = box < 0 ? screen : screen.slice(0, box);
+  let start = body.length - 1;
+  let end = body.length;
+  for (; start >= 0; start--) {
+    if (TOOL_RESULT_LEAD.test(body[start])) {
+      // The paragraph above a result is the call's title, not prose.
+      while (start > 0 && body[start - 1].trim() !== "") start--;
+      end = start;
+      if (REPLY_LEAD.test(body[start])) return null;
+      continue;
+    }
+    if (USER_MARK.test(body[start])) return null;
+    if (REPLY_LEAD.test(body[start])) break;
+  }
+  if (start < 0) return null;
+  const first = body[start].replace(REPLY_LEAD, "");
+  if (TOOL_TITLE.test(first)) return null;
+  let text = first;
+  let previous = body[start];
+  for (let i = start + 1; i < end; i++) {
+    const row = body[i];
+    if (row.trim() !== "" && !/^\s{2}/.test(row)) break;
+    const next = row.replace(/^\s{2}/, "");
+    if (next.trim() !== "" && cellWidth(previous) >= cols * 0.85)
+      text += /[\w,.;:]$/.test(text) && /^\w/.test(next) ? ` ${next}` : next;
+    else text += `\n${next}`;
+    previous = row;
+  }
+  return text.trim() || null;
+}
+
+function cellWidth(text: string): number {
+  let width = 0;
+  for (const char of text)
+    width += (char.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1;
+  return width;
+}
+
 export type Block = { role: "user" | "out"; lines: string[] };
 
 /** The program's working indicator: what it is doing, and for how long. */

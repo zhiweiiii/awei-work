@@ -63,6 +63,10 @@
   color: #a8d1ff;
 }
 
+#btn-tools[aria-expanded="true"] {
+  color: var(--accent);
+}
+
 .workspace-tool:focus-visible,
 .workspace-button:focus-visible,
 .workspace-chip:focus-visible,
@@ -82,14 +86,17 @@
 .resident-projects {
   display: flex;
   align-items: center;
-  flex: none;
+  flex: 1;
+  min-width: 0;
   gap: 4px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--sheet-bg);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
+}
+
+/* The highlighted project already names the terminal being viewed. */
+.resident-projects:not([hidden]) + #title {
+  display: none;
 }
 
 .resident-project {
@@ -105,6 +112,8 @@
 
 .resident-project[aria-current="true"] {
   flex: none;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .resident-group-start {
