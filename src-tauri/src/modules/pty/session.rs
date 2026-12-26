@@ -914,7 +914,7 @@ pub fn spawn(
                 log::warn!("pty backpressure: dropped {dropped_bytes} bytes (cap {MAX_PENDING})");
             }
         })
-        .map_err(&spawn_error)?;
+        .map_err(spawn_error)?;
 
     let on_data_ref = on_data.clone();
     let pending_f = pending.clone();
@@ -975,7 +975,7 @@ pub fn spawn(
                 session_f.web_broadcast(&chunk);
             }
         })
-        .map_err(&spawn_error)?;
+        .map_err(spawn_error)?;
 
     let on_exit_cb = on_exit;
     let pending_e = pending;
