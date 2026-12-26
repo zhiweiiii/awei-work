@@ -343,8 +343,8 @@ app.innerHTML = `
       <div id="sched-list" class="sched-list"></div>
     </div>
     <div id="sheet-tools" class="sheet-tools">
-      <button id="btn-image" class="sheet-action" type="button">图片</button>
-      <button id="btn-sched" class="sheet-action" type="button" aria-expanded="false">定时</button>
+      <button id="btn-image" class="sheet-action" type="button">上传图片</button>
+      <button id="btn-sched" class="sheet-action" type="button" aria-expanded="false">定时发送</button>
     </div>
     <div id="keyrow" class="keyrow">
       <button class="key-btn" data-ctrl="27">Esc</button>

@@ -12,7 +12,20 @@ import {
   type WorkspaceUsageCard,
 } from "@/web/workspaceProtocol";
 
-type Panel = "projects" | "usage" | "gateway";
+type Panel = "projects" | "usage" | "gateway" | "files";
+type FileEntry = {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  modified: number;
+};
+type Folder = {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+};
 type Options = {
   attach: (leafId: number) => boolean;
   request: (action: WorkspaceAction) => Promise<string | null>;
@@ -127,6 +140,29 @@ function quotaGlyph(card: WorkspaceUsageCard, compact = false) {
 
 let nextMask = 0;
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
+function formatTime(at: number): string {
+  return at === 0
+    ? ""
+    : new Date(at).toLocaleString("zh-CN", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
 function quotaClock(label: string, quota: QuotaHint) {
   const clock = html("span", "quota-clock", label);
   const value = html("strong", "", quota.reset ?? "–");
@@ -162,6 +198,10 @@ export class MobileWorkspace {
   private gatewaySelection: string | null = null;
   private gatewayContext = "";
   private busy = false;
+  private folder: Folder | null = null;
+  private folderLeaf: number | null = null;
+  private folderRequest = 0;
+  private newestFirst = false;
   private snapshotKey = "";
   private usageKey = "";
   private readonly back: HTMLButtonElement;
@@ -186,7 +226,11 @@ export class MobileWorkspace {
       () => this.open("gateway"),
       "sheet-action",
     );
-    slots.tools.append(this.usageButton, this.gatewayButton);
+    slots.tools.append(
+      button("下载文件", () => this.openFiles(), "sheet-action"),
+      this.usageButton,
+      this.gatewayButton,
+    );
     this.back = button("返回", () => this.open("projects"), "workspace-tool");
     const close = button("关闭", () => this.dialog.close(), "workspace-tool");
     const reload = button(
@@ -336,6 +380,7 @@ export class MobileWorkspace {
       projects: this.projectTitle,
       usage: "模型用量",
       gateway: "模型网关",
+      files: "下载文件",
     }[this.panel];
     const main = this.panel === "projects";
     this.back.hidden = main;
@@ -344,8 +389,142 @@ export class MobileWorkspace {
     const scroll = this.body.scrollTop;
     if (this.panel === "usage") this.renderUsage();
     else if (this.panel === "gateway") this.renderGateway();
+    else if (this.panel === "files") this.renderFiles();
     else this.renderProjects();
     this.body.scrollTop = scroll;
+  }
+
+  /** Starts in the directory of the terminal being viewed, and stays where it
+   *  was left until another terminal is. */
+  private openFiles() {
+    const leaf = this.options.selectedLeaf();
+    if (this.folder === null || leaf !== this.folderLeaf) {
+      this.folder = null;
+      this.folderLeaf = leaf;
+      const cwd = this.sessions.find((item) => item.id === leaf)?.cwd;
+      void this.loadFolder(cwd ?? "");
+    } else void this.loadFolder(this.folder.path);
+    this.open("files");
+  }
+
+  private async loadFolder(path: string) {
+    const request = ++this.folderRequest;
+    try {
+      const response = await fetch(`/files?path=${encodeURIComponent(path)}`);
+      if (response.status === 401) throw new Error("登录已过期，请刷新页面");
+      const body = (await response.json()) as Folder & { error?: string };
+      if (request !== this.folderRequest) return;
+      if (!response.ok) throw new Error(body.error ?? "读取目录失败");
+      const moved = this.folder?.path !== body.path;
+      this.folder = body;
+      this.feedback.hidden = true;
+      if (this.panel !== "files") return;
+      this.renderPanel();
+      if (moved) this.body.scrollTop = 0;
+    } catch (error) {
+      if (request !== this.folderRequest) return;
+      // A remote or removed directory still leaves the drives to pick from.
+      if (this.folder === null && path !== "") await this.loadFolder("");
+      this.showFeedback(
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : "网络异常，请重试",
+        true,
+      );
+    }
+  }
+
+  private async download(file: FileEntry, row: HTMLButtonElement) {
+    const url = `/download?path=${encodeURIComponent(file.path)}`;
+    row.disabled = true;
+    try {
+      // The browser reports a refused download only as "failed", so ask first.
+      const check = await fetch(url, { method: "HEAD" });
+      if (!check.ok)
+        throw new Error(
+          check.status === 401
+            ? "登录已过期，请刷新页面"
+            : check.status === 404
+              ? "文件不存在，可能已被移动或删除"
+              : check.status === 503
+                ? "同时下载的文件过多，请稍后再试"
+                : "无法读取这个文件，可能没有权限或正在被占用",
+        );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      this.showFeedback(
+        `已开始下载 ${file.name}，进度在浏览器的下载通知中`,
+        false,
+      );
+    } catch (error) {
+      this.showFeedback(
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : "网络异常，请重试",
+        true,
+      );
+    } finally {
+      row.disabled = false;
+    }
+  }
+
+  private renderFiles() {
+    const folder = this.folder;
+    if (!folder) {
+      this.body.replaceChildren(html("p", "workspace-hint", "正在读取目录…"));
+      return;
+    }
+    const controls = html("div", "workspace-tools");
+    const parent = folder.parent;
+    if (parent !== null)
+      controls.append(button("上一级", () => void this.loadFolder(parent)));
+    const order = button("最近修改在前", () => {
+      this.newestFirst = !this.newestFirst;
+      this.renderPanel();
+      this.body.scrollTop = 0;
+    });
+    order.setAttribute("aria-pressed", String(this.newestFirst));
+    controls.append(order);
+    const list = html("div", "workspace-project-list");
+    const entries = this.newestFirst
+      ? [...folder.entries].sort((a, b) => b.modified - a.modified)
+      : folder.entries;
+    for (const entry of entries) {
+      const row: HTMLButtonElement = button(
+        "",
+        () =>
+          void (entry.dir
+            ? this.loadFolder(entry.path)
+            : this.download(entry, row)),
+        "file-row",
+      );
+      row.append(html("span", "workspace-project-name", entry.name));
+      const detail = [
+        entry.dir ? "文件夹" : formatSize(entry.size),
+        formatTime(entry.modified),
+      ];
+      row.append(
+        html(
+          "span",
+          "workspace-project-place",
+          detail.filter(Boolean).join(" · "),
+        ),
+      );
+      row.dataset.dir = String(entry.dir);
+      list.append(row);
+    }
+    if (!entries.length) list.append(html("p", "workspace-hint", "空文件夹"));
+    if (folder.truncated)
+      list.append(html("p", "workspace-hint", "内容过多，只显示前 2000 项"));
+    this.body.replaceChildren(
+      html("p", "workspace-hint", folder.path || "这台电脑"),
+      controls,
+      list,
+    );
   }
 
   private renderUsage() {

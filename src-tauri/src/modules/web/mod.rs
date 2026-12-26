@@ -47,6 +47,7 @@ use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
 mod auth;
+mod files;
 mod login;
 pub(crate) mod workspace;
 
@@ -688,6 +689,27 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
             status,
             &json!({ "authenticated": authenticated }),
         );
+        return;
+    }
+
+    if route == "/files" || route == "/download" {
+        let head_only = method == "HEAD";
+        if !authenticated {
+            write_response(&mut stream, "401 Unauthorized", "", "unauthorized");
+        } else if files::is_cross_site(&head_text) {
+            write_response(&mut stream, "403 Forbidden", "", "cross-site request");
+        } else if method != "GET" && !(head_only && route == "/download") {
+            write_response(
+                &mut stream,
+                "405 Method Not Allowed",
+                "",
+                "method not allowed",
+            );
+        } else if route == "/files" {
+            files::list(&mut stream, path);
+        } else {
+            files::download(&mut stream, path, &head_text, head_only);
+        }
         return;
     }
 
