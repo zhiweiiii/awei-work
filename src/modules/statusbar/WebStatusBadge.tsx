@@ -50,6 +50,7 @@ export function WebStatusBadge() {
   const running = status?.running ?? false;
   const count = status?.connections ?? 0;
   const failedLogins = status?.failed_logins ?? 0;
+  const loginLocked = status?.login_locked ?? false;
   const openMobilePage = async () => {
     if (!running || opening.current) return;
     opening.current = true;
@@ -80,7 +81,7 @@ export function WebStatusBadge() {
         ? "远程服务状态暂不可用"
         : "正在读取远程服务状态"
       : running
-        ? `远程服务运行中，当前连接 ${count} 个${failedLogins > 0 ? `，密码错误 ${failedLogins} 次` : ""}，点击打开手机端网页`
+        ? `远程服务运行中，当前连接 ${count} 个${failedLogins > 0 ? `，近 24 小时密码错误 ${failedLogins} 次` : ""}${loginLocked ? "，登录已锁定" : ""}，点击打开手机端网页`
         : "远程服务未启动";
 
   return (
@@ -103,7 +104,9 @@ export function WebStatusBadge() {
           <HugeiconsIcon icon={RouterIcon} size={11} strokeWidth={2} />
           <span>{status === null ? "?" : count}</span>
           {failedLogins > 0 ? (
-            <span className="flex items-center gap-0.5 text-amber-500">
+            <span
+              className={`flex items-center gap-0.5 ${loginLocked ? "text-destructive" : "text-amber-500"}`}
+            >
               <HugeiconsIcon icon={Key01Icon} size={10} strokeWidth={2} />
               <span>{failedLogins}</span>
             </span>

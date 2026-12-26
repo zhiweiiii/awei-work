@@ -85,40 +85,54 @@
 
 .resident-projects {
   display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 4px;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: none;
-}
-
-/* The highlighted project already names the terminal being viewed. */
-.resident-projects:not([hidden]) + #title {
-  display: none;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
+  max-height: 30%;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .resident-project {
-  flex: 0 1 auto;
-  min-width: 42px;
-  min-height: 34px;
-  padding: 0 8px;
-  overflow: hidden;
-  text-overflow: clip;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.resident-project[aria-current="true"] {
-  flex: none;
   max-width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  border-color: var(--border);
+  font-size: 13px;
 }
 
-.resident-group-start {
-  margin-inline-start: 8px;
-  border-inline-start-color: var(--border);
+/* The whole left side of the bar: tap for the list, swipe for the neighbour. */
+.project-switch {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.project-switch > svg {
+  flex: none;
+}
+
+.project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.project-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .workspace-sheet {

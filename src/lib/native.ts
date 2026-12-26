@@ -239,7 +239,9 @@ export type WebStatus = {
   running: boolean;
   port: number;
   connections: number;
+  /** Wrong passwords in the last 24 hours. */
   failed_logins: number;
+  login_locked: boolean;
 };
 
 export const native = {

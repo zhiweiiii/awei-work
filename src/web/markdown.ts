@@ -3,6 +3,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { copyButton } from "@/web/clipboard";
 import { patchChildren } from "@/web/dom";
+import { viewButton } from "@/web/viewer";
 
 type MarkdownNode = ReturnType<typeof fromMarkdown>["children"][number];
 type Definition = Extract<MarkdownNode, { type: "definition" }>;
@@ -192,6 +193,10 @@ function codeBlock(code: string, lang: string): HTMLElement {
   pre.textContent = code;
   head.append(
     label,
+    viewButton(
+      () => label.textContent ?? "代码",
+      () => pre.textContent ?? "",
+    ),
     copyButton(() => pre.textContent ?? ""),
   );
   wrap.append(head, pre);

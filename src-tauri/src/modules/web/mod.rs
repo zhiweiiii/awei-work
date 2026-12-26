@@ -47,6 +47,7 @@ use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
 mod auth;
+mod login;
 pub(crate) mod workspace;
 
 use crate::modules::pty;
@@ -63,13 +64,35 @@ const BIND_ADDR: &str = "0.0.0.0";
 // The mobile page is embedded at build time by scripts/build-web.mjs.
 const INDEX_HTML: &str = include_str!("../../../web.html");
 
+const MANIFEST: &str = r##"{
+  "id": "/",
+  "name": "awei-work",
+  "short_name": "awei-work",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#161b22",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}"##;
+
 const WS_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /// Set the web bridge password. Rotates the session token, so phones that were
 /// already signed in have to sign in again.
 #[tauri::command]
 pub async fn web_set_password(password: String) -> Result<(), String> {
-    crate::modules::fs::blocking(move || auth::set_password(&password)).await
+    crate::modules::fs::blocking(move || {
+        auth::set_password(&password)?;
+        login::unlock();
+        Ok(())
+    })
+    .await
 }
 
 /// Whether a credential has been configured.
@@ -103,12 +126,6 @@ impl Drop for HttpConnectionGuard {
         HTTP_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
     }
 }
-
-/// Failed login attempts since boot (rate limit: >=5 consecutive fails = 5s
-/// delay before the next attempt is even evaluated).
-static FAILED_LOGINS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// Timestamp (Instant millis) of the last failed login, for the lockout.
-static LAST_FAIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Start the web terminal server on 0.0.0.0:34269 (dev) / 34268 (release).
 /// Returns an error only if the port cannot be bound; the accept loop runs on
@@ -167,19 +184,22 @@ pub struct WebStatus {
     port: u16,
     /// Live WebSocket viewer connections right now.
     connections: usize,
-    /// Consecutive failed logins since boot (drives the 5s lockout).
+    /// Wrong passwords in the last 24 hours.
     failed_logins: usize,
+    login_locked: bool,
 }
 
 /// Tauri command: report the remote service's connection count and whether it
 /// is up. Polled by the desktop status bar indicator.
 #[tauri::command]
 pub fn web_status() -> WebStatus {
+    let (failed_logins, login_locked) = login::recent();
     WebStatus {
         running: RUNNING.load(Ordering::Acquire),
         port: PORT,
         connections: CONNECTIONS.load(Ordering::Acquire),
-        failed_logins: FAILED_LOGINS.load(Ordering::Acquire),
+        failed_logins,
+        login_locked,
     }
 }
 
@@ -611,60 +631,32 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
             String::new()
         };
 
-        // Brute-force lockout: 5+ consecutive failures impose a 5s delay.
-        if FAILED_LOGINS.load(Ordering::Acquire) >= 5 {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            let last = LAST_FAIL.load(Ordering::Acquire);
-            if now.saturating_sub(last) < 5000 {
-                let body = "<html><body><p>too many attempts, try again later</p></body></html>";
-                let response = format!(
-                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/html; charset=utf-8\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.write_all(body.as_bytes());
-                let _ = stream.flush();
-                return;
-            }
-            FAILED_LOGINS.store(0, Ordering::Release);
+        // A stray request to this path is not a guess and must not lock anyone out.
+        if pwd.is_empty() {
+            write_response(&mut stream, "400 Bad Request", "", "missing password");
+            return;
         }
-
-        if let Some(token) = auth::verify(&pwd) {
-            FAILED_LOGINS.store(0, Ordering::Release);
-            let body = "<html><body><p>OK</p><script>location.href='/'</script></body></html>";
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
-                 Set-Cookie: terax_web={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800\r\n\
-                 Content-Length: {}\r\nConnection: close\r\n\r\n",
-                token,
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.write_all(body.as_bytes());
-            let _ = stream.flush();
-        } else {
-            FAILED_LOGINS.fetch_add(1, Ordering::AcqRel);
-            LAST_FAIL.store(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0),
-                Ordering::Release,
-            );
-            let body =
-                "<html><body><p>wrong password</p><script>history.back()</script></body></html>";
-            let response = format!(
-                "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\n\
-                 Content-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.write_all(body.as_bytes());
-            let _ = stream.flush();
+        match login::attempt(&pwd, &login::client(&stream, &head_text)) {
+            login::Outcome::Accepted(token) => write_response(
+                &mut stream,
+                "200 OK",
+                &format!(
+                    "Set-Cookie: terax_web={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800\r\n"
+                ),
+                "ok",
+            ),
+            login::Outcome::Wrong { left } => write_response(
+                &mut stream,
+                "401 Unauthorized",
+                &format!("X-Attempts-Left: {left}\r\n"),
+                "wrong password",
+            ),
+            login::Outcome::Locked(wait) => write_response(
+                &mut stream,
+                "429 Too Many Requests",
+                &format!("Retry-After: {}\r\n", wait.as_secs().max(1)),
+                "too many attempts",
+            ),
         }
         return;
     }
@@ -696,6 +688,19 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
             status,
             &json!({ "authenticated": authenticated }),
         );
+        return;
+    }
+
+    // Browsers fetch these without the cookie when installing the page.
+    if let Some((mime, body)) = install_asset(route) {
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: max-age=86400\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(body);
+        let _ = stream.flush();
         return;
     }
 
@@ -750,6 +755,35 @@ fn handle_connection(app: tauri::AppHandle, mut stream: TcpStream) {
     } else {
         serve_login(stream);
     }
+}
+
+fn install_asset(route: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match route {
+        "/manifest.webmanifest" => ("application/manifest+json", MANIFEST.as_bytes()),
+        "/icon-192.png" => (
+            "image/png",
+            include_bytes!("../../../icons/web-192.png").as_slice(),
+        ),
+        "/icon-512.png" => (
+            "image/png",
+            include_bytes!("../../../icons/icon.png").as_slice(),
+        ),
+        "/icon-maskable.png" => (
+            "image/png",
+            include_bytes!("../../../icons/web-maskable.png").as_slice(),
+        ),
+        _ => return None,
+    })
+}
+
+fn write_response(stream: &mut TcpStream, status: &str, headers: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\n\
+         Cache-Control: no-store\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
 }
 
 fn write_json_response(stream: &mut TcpStream, status: &str, payload: &Value) {
@@ -942,12 +976,15 @@ fn handle_image_upload(
 }
 
 fn serve_login(mut stream: TcpStream) {
-    let body = r#"<!doctype html>
+    let body = r##"<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>awei-work Terminal</title>
+<meta name="theme-color" content="#161b22" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
+<title>awei-work</title>
 <style>
   body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center;
          background:#0d1117; color:#e6edf3; font-family:system-ui,sans-serif; }
@@ -983,7 +1020,9 @@ fn serve_login(mut stream: TcpStream) {
       try {
         const res = await fetch('/auth', { method: 'POST', body: v, credentials: 'same-origin' });
         if (res.ok) { location.replace('/'); return; }
-        err.textContent = res.status === 429 ? '尝试过多，请 5 秒后再试' : '密码错误';
+        const left = res.headers.get('X-Attempts-Left');
+        const wait = Math.ceil((Number(res.headers.get('Retry-After')) || 1200) / 60);
+        err.textContent = res.status === 429 ? `尝试过多，请 ${wait} 分钟后再试，或在电脑上重设密码` : `密码错误${left ? `，还可尝试 ${left} 次` : ''}`;
       } catch {
         err.textContent = '无法连接电脑，请检查网络后重试';
       }
@@ -992,7 +1031,7 @@ fn serve_login(mut stream: TcpStream) {
     document.getElementById('pwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
   </script>
 </body>
-</html>"#;
+</html>"##;
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
          Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

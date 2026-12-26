@@ -2,6 +2,7 @@ import { copyButton } from "@/web/clipboard";
 import { Conversation, sameMessage, type Turn } from "@/web/conversation";
 import { patchChildren } from "@/web/dom";
 import { renderMarkdown } from "@/web/markdown";
+import { viewButton } from "@/web/viewer";
 import {
   isSchedulesMsg,
   isSessionsMsg,
@@ -102,13 +103,67 @@ const projectAttachments = new Map<number, ImageAttachment[]>();
 let composerLeafId: number | null = null;
 let submissionTimer: number | null = null;
 
+/** A double tap on Send must not stop the turn it just started. */
+const STOP_AFTER_SEND_MS = 1500;
+/** Two Escapes in a row open Claude Code's rewind menu. */
+const STOP_REPEAT_MS = 2000;
+let lastSubmitAt = 0;
+let lastStopAt = 0;
+let sendButtonTimer: number | undefined;
+
+function canStop(): boolean {
+  return (
+    !thinkingEl.hidden &&
+    attachedId !== null &&
+    pendingSubmission === null &&
+    conv.choices.length === 0 &&
+    inputEl.value.trim() === "" &&
+    currentAttachments().length === 0
+  );
+}
+
+/** With nothing typed while the agent works, the button interrupts it. */
+function paintSendButton(): void {
+  window.clearTimeout(sendButtonTimer);
+  const now = Date.now();
+  const stoppable = canStop();
+  const wait = Math.max(0, lastSubmitAt + STOP_AFTER_SEND_MS - now);
+  const repeat = Math.max(0, lastStopAt + STOP_REPEAT_MS - now);
+  const stop = stoppable && wait === 0;
+  sendButton.dataset.action = stop ? "stop" : "send";
+  const label = stop ? "停止" : "发送";
+  if (sendButton.textContent !== label) {
+    sendButton.textContent = label;
+    sendButton.setAttribute("aria-label", stop ? "停止当前任务" : "发送消息");
+  }
+  sendButton.disabled = pendingSubmission !== null || (stop && repeat > 0);
+  const next = wait || (stop ? repeat : 0);
+  if (stoppable && next > 0)
+    sendButtonTimer = window.setTimeout(paintSendButton, next);
+}
+
+function pressSend(action: string | undefined): void {
+  if (action !== "stop") {
+    const empty =
+      inputEl.value.trim() === "" && currentAttachments().length === 0;
+    if (!empty || Date.now() - lastSubmitAt >= STOP_AFTER_SEND_MS) submit();
+    return;
+  }
+  // The turn ended, or something was typed, between touch and release.
+  if (!canStop()) return;
+  if (!writePty("\x1b")) return;
+  lastStopAt = Date.now();
+  paintSendButton();
+}
+
 function finishSubmission(accepted: boolean, message?: string): void {
   const pending = pendingSubmission;
   if (!pending) return;
   pendingSubmission = null;
   if (submissionTimer !== null) window.clearTimeout(submissionTimer);
   submissionTimer = null;
-  sendButton.disabled = false;
+  lastSubmitAt = Date.now();
+  paintSendButton();
   if (!accepted) {
     uncertainSubmissions.set(pending.leafId, pending);
     toast(serverMessage(message) || "发送未确认，内容已保留，请先检查终端");
@@ -210,10 +265,11 @@ const app = $("#app");
 
 app.innerHTML = `
   <div class="topbar">
-    <button id="btn-list" class="workspace-tool" type="button" aria-label="切换项目" title="切换项目">
+    <button id="btn-list" class="workspace-tool project-switch" type="button" aria-label="切换项目" title="切换项目，左右滑动可直接切换">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      <span id="title" class="project-name">awei-work</span>
+      <span id="project-count" class="project-count" hidden></span>
     </button>
-    <span id="title">awei-work</span>
     <span id="progstatus" class="mode-chip" hidden></span>
     <span id="thinking" class="thinking" hidden></span>
     <span id="status" class="status" role="status"></span>
@@ -222,6 +278,7 @@ app.innerHTML = `
     </button>
     <div id="tools" class="tools" hidden>
       <div id="tools-head" class="tools-head"><span id="model" class="tools-model"></span></div>
+      <button id="btn-install" class="install-btn" type="button" hidden>安装到桌面，全屏打开</button>
       <div id="agents" class="agents" hidden></div>
       <div class="keyrow">
         <button class="key-btn" data-ctrl="3">Ctrl+C</button>
@@ -380,7 +437,9 @@ function paintTitle() {
           : program;
   const path = session?.cwd?.split(/[\\/]/).filter(Boolean).pop();
   const label = session?.title || path;
-  const nextText = [name, label].filter(Boolean).join(" · ") || "awei-work";
+  const nextText =
+    mobileWorkspace.currentName() ??
+    ([name, label].filter(Boolean).join(" · ") || "awei-work");
   const nextTitle = session?.cwd ?? label ?? "awei-work";
   const titleEl = $("#title");
   if (titleEl.textContent !== nextText) titleEl.textContent = nextText;
@@ -536,10 +595,16 @@ function toolNode(runs: ToolPart[]): HTMLElement {
     const out = document.createElement("pre");
     out.className = "tool-out";
     out.textContent = run.output ?? "";
-    result.append(
-      out,
+    const actions = document.createElement("div");
+    actions.className = "tool-actions";
+    actions.append(
+      viewButton(
+        () => part.subject ?? part.name,
+        () => out.textContent ?? "",
+      ),
       copyButton(() => out.textContent ?? ""),
     );
+    result.append(out, actions);
     // Say what is missing rather than quietly showing less than there was.
     if (run.elided) {
       const more = document.createElement("div");
@@ -549,6 +614,42 @@ function toolNode(runs: ToolPart[]): HTMLElement {
     }
     box.appendChild(result);
   }
+  return box;
+}
+
+/** A stretch of different commands with no words between them: one row that
+ *  says how it went. It takes the place of the first row at the same height,
+ *  so a second command does not move the text. */
+function stepsNode(rows: { runs: ToolPart[]; node: HTMLElement }[]) {
+  const box = document.createElement("details");
+  box.className = "steps";
+  const head = document.createElement("summary");
+  head.className = "tool-head";
+  const calls = rows.flatMap((row) => row.runs);
+  const last = calls[calls.length - 1];
+  const failures = calls.filter((call) => call.failed).length;
+  const running = last.output == null && !last.failed;
+  const names = new Map<string, number>();
+  for (const call of calls)
+    names.set(call.name, (names.get(call.name) ?? 0) + 1);
+  const detail = running
+    ? [last.name, last.subject].filter(Boolean).join(" ")
+    : Array.from(names, ([name, count]) =>
+        count > 1 ? `${name} ×${count}` : name,
+      ).join(" · ");
+  for (const [className, text] of [
+    ["tool-name", `${calls.length} 步`],
+    ["tool-subject", detail],
+    ["steps-failed", failures > 0 ? `${failures} 步失败` : ""],
+    ["tool-state", running ? "运行中" : "完成"],
+  ]) {
+    if (text === "") continue;
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    head.appendChild(node);
+  }
+  box.append(head, ...rows.map((row) => row.node));
   return box;
 }
 
@@ -578,29 +679,53 @@ function paintTranscriptMessage(
   // A user turn carries no parts — its whole content is `text` — and the
   // fallback also covers a transcript from a server that predates `parts`.
   if (parts.length > 0) {
+    let rows: { runs: ToolPart[]; node: HTMLElement }[] = [];
+    const flushRows = () => {
+      if (rows.length === 0) return;
+      const key = rows[0].node.dataset.key ?? "";
+      let item = rows[0].node;
+      if (rows.length > 1) {
+        const steps = stepsNode(rows);
+        steps.dataset.key = key;
+        // Someone reading the only command so far keeps it open in the group.
+        const single = Array.from(node.children).find(
+          (child) =>
+            child instanceof HTMLDetailsElement &&
+            child.classList.contains("tool") &&
+            child.dataset.key === key,
+        ) as HTMLDetailsElement | undefined;
+        if (single?.open) {
+          steps.open = true;
+          rows[0].node.setAttribute("open", "");
+        }
+        item = steps;
+      }
+      content.appendChild(item);
+      rows = [];
+    };
     for (let index = 0; index < parts.length; index++) {
       const part = parts[index];
       const key = `part-${index}`;
-      let item: HTMLElement;
       if (part.kind === "text") {
-        item = proseNode(part.text);
-      } else {
-        const runs = [part];
-        for (;;) {
-          const next = parts[index + 1];
-          if (
-            next?.kind !== "tool" ||
-            !repeatsTool(runs[runs.length - 1], next)
-          )
-            break;
-          runs.push(next);
-          index++;
-        }
-        item = toolNode(runs);
+        flushRows();
+        const item = proseNode(part.text);
+        item.dataset.key = key;
+        content.appendChild(item);
+        continue;
       }
-      item.dataset.key = key;
-      content.appendChild(item);
+      const runs = [part];
+      for (;;) {
+        const next = parts[index + 1];
+        if (next?.kind !== "tool" || !repeatsTool(runs[runs.length - 1], next))
+          break;
+        runs.push(next);
+        index++;
+      }
+      const row = toolNode(runs);
+      row.dataset.key = key;
+      rows.push({ runs, node: row });
     }
+    flushRows();
   } else if (m.text) {
     content.appendChild(proseNode(m.text));
   }
@@ -763,6 +888,7 @@ function paintLiveScreen(): boolean {
 
   paintThinking();
   paintChoices();
+  paintSendButton();
 
   // The tab strip (Claude Code's running subagents), kept independent of the
   // bubbles: a chip row above the composer, not a conversation block.
@@ -2100,6 +2226,7 @@ function paintAttachments() {
   const leafId = composerLeafId;
   const list = leafId === null ? [] : (projectAttachments.get(leafId) ?? []);
   attachmentsEl.hidden = list.length === 0;
+  paintSendButton();
   if (list.length === 0 || leafId === null) {
     attachmentsEl.replaceChildren();
     return;
@@ -2426,7 +2553,7 @@ function submit() {
     leafId: attachedId,
     afterId: transcript ? lastUserId(transcript) : null,
   };
-  sendButton.disabled = true;
+  paintSendButton();
   submissionTimer = window.setTimeout(
     () => finishSubmission(false, "发送结果未确认，内容已保留，请先检查终端"),
     15_000,
@@ -2442,6 +2569,7 @@ function submit() {
 function autoGrow() {
   inputEl.style.height = "auto";
   inputEl.style.height = `${Math.min(inputEl.scrollHeight, 120)}px`;
+  paintSendButton();
 }
 
 inputEl.addEventListener("input", autoGrow);
@@ -2547,14 +2675,24 @@ toBottomEl.addEventListener("click", followToBottom);
 // mid-tap and move #btn-send out from under the finger before click fires.
 sendButton.addEventListener("pointerdown", keepInputFocus);
 sendButton.addEventListener("mousedown", keepInputFocus);
-let sendTouch: { id: number; x: number; y: number } | null = null;
+let sendTouch: {
+  id: number;
+  x: number;
+  y: number;
+  action: string | undefined;
+} | null = null;
 let lastTouchSubmitAt = 0;
 sendButton.addEventListener(
   "touchstart",
   (event) => {
     if (sendButton.disabled || event.changedTouches.length === 0) return;
     const touch = event.changedTouches[0];
-    sendTouch = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+    sendTouch = {
+      id: touch.identifier,
+      x: touch.clientX,
+      y: touch.clientY,
+      action: sendButton.dataset.action,
+    };
   },
   { passive: true },
 );
@@ -2577,13 +2715,37 @@ sendButton.addEventListener(
     if (moved > 44) return;
     event.preventDefault();
     lastTouchSubmitAt = performance.now();
-    submit();
+    pressSend(start.action);
   },
   { passive: false },
 );
 sendButton.addEventListener("click", () => {
   if (performance.now() - lastTouchSubmitAt < 500) return;
-  submit();
+  pressSend(sendButton.dataset.action);
+});
+
+// Installed, the page opens without the browser's address bar.
+type InstallPrompt = Event & { prompt: () => Promise<unknown> };
+const installButton = $("#btn-install") as HTMLButtonElement;
+const standalone =
+  matchMedia("(display-mode: standalone)").matches ||
+  (navigator as { standalone?: boolean }).standalone === true;
+let installPrompt: InstallPrompt | null = null;
+installButton.hidden = standalone;
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event as InstallPrompt;
+});
+window.addEventListener("appinstalled", () => {
+  installButton.hidden = true;
+});
+installButton.addEventListener("click", () => {
+  if (!installPrompt) {
+    toast("请在浏览器菜单中选择「添加到主屏幕」");
+    return;
+  }
+  void installPrompt.prompt();
+  installPrompt = null;
 });
 
 // Control keys: the things a shell needs that a soft keyboard has no key for.

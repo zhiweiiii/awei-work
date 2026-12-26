@@ -160,11 +160,13 @@ export class MobileWorkspace {
   private snapshotKey = "";
   private usageKey = "";
   private stripKey = "";
+  private residents: WorkspaceProject[] = [];
+  private count: HTMLElement = html("span");
 
   constructor(
     app: HTMLElement,
     toolbar: HTMLElement,
-    projectsButton: HTMLButtonElement,
+    private readonly projectsButton: HTMLButtonElement,
     private readonly options: Options,
   ) {
     this.dialog.setAttribute("aria-labelledby", "mobile-workspace-title");
@@ -184,16 +186,16 @@ export class MobileWorkspace {
       "workspace-tool",
     );
     toolbar.append(this.usageButton, this.gatewayButton);
-    projectsButton.after(this.strip);
-    new ResizeObserver(() => this.revealCurrent()).observe(this.strip);
     const close = button("关闭", () => this.dialog.close(), "workspace-tool");
     const head = html("header", "workspace-sheet-head");
     head.append(this.title, close);
     this.feedback.hidden = true;
     this.feedback.setAttribute("role", "status");
-    this.dialog.append(head, this.feedback, this.body);
+    this.dialog.append(head, this.feedback, this.strip, this.body);
     app.append(this.dialog);
+    this.count = projectsButton.querySelector("#project-count") ?? this.count;
     projectsButton.addEventListener("click", () => this.open("projects"));
+    this.watchSwipe();
     this.dialog.addEventListener("click", (event) => {
       if (event.target !== this.dialog) return;
       const box = this.dialog.getBoundingClientRect();
@@ -238,6 +240,49 @@ export class MobileWorkspace {
     if (this.dialog.open && this.panel !== "usage") this.renderPanel();
   }
 
+  /** Name of the project being viewed, once the desktop has sent its list. */
+  currentName(): string | null {
+    const snapshot = this.data.workspace;
+    return (snapshot && this.currentProject(snapshot)?.name) ?? null;
+  }
+
+  /** Swipe the project name to go to the neighbouring resident project. */
+  private watchSwipe() {
+    let start: { x: number; y: number } | null = null;
+    this.projectsButton.addEventListener(
+      "touchstart",
+      (event) => {
+        const touch = event.touches.length === 1 ? event.touches[0] : null;
+        start = touch ? { x: touch.clientX, y: touch.clientY } : null;
+      },
+      { passive: true },
+    );
+    this.projectsButton.addEventListener(
+      "touchend",
+      (event) => {
+        const touch = event.changedTouches[0];
+        if (!start || !touch) return;
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        start = null;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 2) return;
+        event.preventDefault();
+        this.step(dx < 0 ? 1 : -1);
+      },
+      { passive: false },
+    );
+  }
+
+  private step(offset: number) {
+    const snapshot = this.data.workspace;
+    const active = snapshot && this.currentProject(snapshot);
+    const index = this.residents.findIndex(({ id }) => id === active?.id);
+    const next = index < 0 ? undefined : this.residents[index + offset];
+    if (next) this.activate(next.activeLeafId);
+    else
+      this.options.notice(offset > 0 ? "已是最后一个项目" : "已是第一个项目");
+  }
+
   private currentProject(snapshot: WorkspaceSnapshot) {
     const leaf = this.options.selectedLeaf();
     return (
@@ -272,8 +317,9 @@ export class MobileWorkspace {
   private updateStrip() {
     const snapshot = this.data.workspace;
     if (!snapshot) {
-      this.strip.hidden = true;
+      this.residents = [];
       this.stripKey = "";
+      this.paintSwitch(0);
       return;
     }
     const active = this.currentProject(snapshot);
@@ -297,9 +343,10 @@ export class MobileWorkspace {
     ]);
     if (this.stripKey === key) return;
     this.stripKey = key;
-    this.strip.hidden = visible.length === 0;
+    this.residents = visible;
+    this.paintSwitch(visible.findIndex(({ id }) => id === active?.id) + 1);
     this.strip.replaceChildren(
-      ...visible.map((project, index) => {
+      ...visible.map((project) => {
         const selected = project.id === active?.id;
         const element = button(
           project.name,
@@ -308,18 +355,21 @@ export class MobileWorkspace {
         );
         element.setAttribute("aria-label", project.name);
         element.setAttribute("aria-current", selected ? "true" : "false");
-        if (index > 0 && visible[index - 1]?.groupId !== project.groupId)
-          element.classList.add("resident-group-start");
         return element;
       }),
     );
-    this.revealCurrent();
   }
 
-  private revealCurrent() {
-    this.strip
-      .querySelector('[aria-current="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  private paintSwitch(position: number) {
+    const total = this.residents.length;
+    this.count.hidden = total < 2 || position < 1;
+    this.count.textContent = `${position}/${total}`;
+    this.strip.hidden = this.panel !== "projects" || total < 2;
+    const name = this.currentName();
+    this.projectsButton.setAttribute(
+      "aria-label",
+      name ? `切换项目，当前 ${name}` : "切换项目",
+    );
   }
 
   private updateUsageButton() {
@@ -338,6 +388,7 @@ export class MobileWorkspace {
       usage: "模型用量",
       gateway: "模型网关",
     }[this.panel];
+    this.strip.hidden = this.panel !== "projects" || this.residents.length < 2;
     const scroll = this.body.scrollTop;
     if (this.panel === "usage") this.renderUsage();
     else if (this.panel === "gateway") this.renderGateway();
