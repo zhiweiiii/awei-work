@@ -261,6 +261,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(pty::PtyState::default())
         .manage(fs::watch::FsWatchState::default())
+        .manage(git::watch::GitWatchState::default())
         .manage(history::HistoryState::default())
         .manage(lsp::LspState::default())
         .manage(fs::grep::ContentSearchState::default())
@@ -348,6 +349,7 @@ pub fn run() {
             fs::file::fs_stat,
             fs::file::fs_canonicalize,
             fs::clipboard::fs_save_clipboard_image,
+            fs::pick::fs_pick_folder,
             fs::clipboard::fs_clipboard_file_paths,
             fs::mutate::fs_create_file,
             fs::mutate::fs_create_dir,
@@ -399,6 +401,7 @@ pub fn run() {
             git::commands::git_list_branches,
             git::commands::git_checkout_branch,
             git::commands::git_scan_repos,
+            git::watch::git_watch,
             git::commands::git_workspace_snapshot,
             git::commands::git_fetch_all,
             git::commands::git_commit_reword,

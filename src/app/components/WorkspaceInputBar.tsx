@@ -67,7 +67,7 @@ export function WorkspaceInputBar({
         </Chip>
       )}
       {branch && (
-        <Chip tone="violet" icon={GitBranchIcon} title={`Branch: ${branch}`}>
+        <Chip tone="violet" icon={GitBranchIcon} title={`分支：${branch}`}>
           {branch}
         </Chip>
       )}

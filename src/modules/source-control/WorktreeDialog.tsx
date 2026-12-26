@@ -136,8 +136,8 @@ export function WorktreeDialog({
         return;
       toast.success(
         created
-          ? `Created worktree for ${created} in ${repoName}`
-          : `Created worktree in ${repoName}`,
+          ? `已在 ${repoName} 为 ${created} 创建工作树`
+          : `已在 ${repoName} 创建工作树`,
       );
       onOpenChange(false);
       onCreated();
@@ -147,7 +147,7 @@ export function WorktreeDialog({
         identityRef.current === identity &&
         epochRef.current === epoch
       )
-        errorToast(`Could not create worktree in ${repoName}`, e);
+        errorToast(`在 ${repoName} 创建工作树失败`, e);
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setBusy(false);
@@ -160,11 +160,10 @@ export function WorktreeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle className="flex gap-1.75">
             <HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.75} />
-            New worktree
+            新建工作树
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Add a linked worktree for {repoName}. Its files live in a separate
-            directory that shares the same .git.
+            为 {repoName} 添加工作树。文件放在独立目录，共用同一个 .git。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-3">
@@ -173,7 +172,7 @@ export function WorktreeDialog({
               htmlFor="worktree-path"
               className="text-xs text-muted-foreground"
             >
-              Target path
+              目标路径
             </Label>
             <Input
               id="worktree-path"
@@ -202,7 +201,7 @@ export function WorktreeDialog({
               htmlFor="worktree-branch"
               className="text-xs text-muted-foreground"
             >
-              Branch
+              分支
             </Label>
             <Select
               value={branchName}
@@ -213,7 +212,7 @@ export function WorktreeDialog({
                 id="worktree-branch"
                 className="w-full rounded-lg text-xs"
               >
-                <SelectValue placeholder="No local branches" />
+                <SelectValue placeholder="没有本地分支" />
               </SelectTrigger>
               <SelectContent>
                 {pickable.map((b) => (
@@ -229,7 +228,7 @@ export function WorktreeDialog({
               htmlFor="worktree-new-branch"
               className="text-xs text-muted-foreground"
             >
-              New branch (optional)
+              新分支（可选）
             </Label>
             <Input
               id="worktree-new-branch"
@@ -250,12 +249,12 @@ export function WorktreeDialog({
           </div>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>取消</AlertDialogCancel>
           <Button
             disabled={busy || path.trim().length === 0}
             onClick={() => void submit()}
           >
-            {busy ? <Spinner className="size-3" /> : "Create"}
+            {busy ? <Spinner className="size-3" /> : "创建"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

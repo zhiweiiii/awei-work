@@ -36,7 +36,7 @@ export function useLspHint(filePath: string | null): LspHint | null {
       })
       .catch((error) => {
         if (!cancelled && scopeRef.current === scope)
-          errorToast("Could not resolve editor language", error);
+          errorToast("识别文件语言失败", error);
       });
     return () => {
       cancelled = true;
@@ -75,7 +75,7 @@ export function useLspHint(filePath: string | null): LspHint | null {
   useEffect(() => {
     if (preset && activation === undefined) {
       void detectBinary(preset.command).catch((error) =>
-        errorToast("Could not detect language server", error),
+        errorToast("检测语言服务失败", error),
       );
     }
   }, [preset, activation]);
@@ -87,7 +87,7 @@ export function useLspHint(filePath: string | null): LspHint | null {
       return {
         kind: "error",
         preset,
-        reason: failure ?? "Language server failed",
+        reason: failure ?? "语言服务出错",
       };
     if (session) return { kind: "active", preset, status: session.status };
     if (failure) return { kind: "error", preset, reason: failure };

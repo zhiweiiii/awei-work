@@ -7,6 +7,7 @@ import {
 } from "@/modules/workspace";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { recallStatus, rememberStatus, repoFromStatus } from "./statusCache";
 
 const AUTO_FETCH_THROTTLE_MS = 5 * 60_000;
 const AUTO_FETCH_LRU_LIMIT = 16;
@@ -127,13 +128,18 @@ export function repositoryContainsContext(
 
 export function beginSourceControlRefresh<
   T extends RefreshableSourceControlState,
->(current: T, contextPath: string, reuseCurrentRepository: boolean): T {
+>(
+  current: T,
+  contextPath: string,
+  reuseCurrentRepository: boolean,
+  cached: ReturnType<typeof recallStatus>,
+): T {
   return {
     ...current,
     contextPath,
-    repo: reuseCurrentRepository ? current.repo : null,
-    status: reuseCurrentRepository ? current.status : null,
-    hasRepo: reuseCurrentRepository ? current.hasRepo : false,
+    repo: reuseCurrentRepository ? current.repo : (cached?.repo ?? null),
+    status: reuseCurrentRepository ? current.status : (cached?.status ?? null),
+    hasRepo: reuseCurrentRepository ? current.hasRepo : cached !== null,
     isLoading: true,
     localError: null,
     lastRemoteError: reuseCurrentRepository ? current.lastRemoteError : null,
@@ -146,7 +152,7 @@ function normalizeError(error: unknown): string {
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string") return message;
   }
-  return "Unknown source control error";
+  return "未知的版本管理错误";
 }
 
 /** True when a fast-forward pull would actually move the branch. */
@@ -301,8 +307,17 @@ export function useSourceControl(
       // "loading" forever (the stale request bails later without ever clearing
       // the flag it set).
       if (!isCurrentRequest()) return;
+      const cacheKey = reusableRoot ?? contextPath;
+      const cached = recallStatus(cacheKey);
+      if (cached && !reuseCurrentRepository)
+        loadedWorkspaceRef.current = workspaceKey;
       setState((current) =>
-        beginSourceControlRefresh(current, contextPath, reuseCurrentRepository),
+        beginSourceControlRefresh(
+          current,
+          contextPath,
+          reuseCurrentRepository,
+          cached,
+        ),
       );
 
       try {
@@ -314,14 +329,10 @@ export function useSourceControl(
           try {
             status = await native.gitStatus(explicitRoot);
             if (!isCurrentRequest()) return;
-            repo = {
-              repoRoot: explicitRoot,
-              branch: status.branch,
-              upstream: status.upstream,
-              isDetached: status.isDetached,
-            };
+            repo = { ...repoFromStatus(status), repoRoot: explicitRoot };
           } catch {
             if (!isCurrentRequest()) return;
+            rememberStatus(cacheKey, null);
             setState((current) => ({
               ...current,
               repo: null,
@@ -336,12 +347,7 @@ export function useSourceControl(
           try {
             status = await native.gitStatus(reusableRoot);
             if (!isCurrentRequest()) return;
-            repo = {
-              repoRoot: reusableRoot,
-              branch: status.branch,
-              upstream: status.upstream,
-              isDetached: status.isDetached,
-            };
+            repo = { ...repoFromStatus(status), repoRoot: reusableRoot };
           } catch {
             if (!isCurrentRequest()) return;
             const snapshot = await native.gitPanelSnapshot(contextPath);
@@ -364,6 +370,7 @@ export function useSourceControl(
           const snapshot = await native.gitPanelSnapshot(contextPath);
           if (!isCurrentRequest()) return;
           if (!snapshot.repo) {
+            rememberStatus(cacheKey, null);
             setState((current) => ({
               ...current,
               repo: null,
@@ -421,6 +428,11 @@ export function useSourceControl(
         // otherwise, because the cache key has no content or revision in it.
         loadedWorkspaceRef.current = workspaceKey;
         invalidateRepoDiffs(repo.repoRoot);
+        if (status) {
+          rememberStatus(repo.repoRoot, { repo, status });
+          if (cacheKey !== repo.repoRoot)
+            rememberStatus(cacheKey, { repo, status });
+        }
         setState((current) => ({
           ...current,
           repo,
@@ -488,8 +500,7 @@ export function useSourceControl(
         return {
           ok: false,
           action: null,
-          error:
-            "A Git action is already running or this context is no longer available",
+          error: "已有 Git 操作正在进行，或当前仓库已切换",
         };
       const { repo, status } = stateRef.current;
       if (
@@ -608,7 +619,13 @@ export function useSourceControl(
     // lag a beat behind the active window, and a busy webview could leave it on
     // the previous repo's status. Refresh immediately; the idle scheduling
     // below is only for the same-repo freshness check.
-    if (!repositoryContainsContext(root ?? null, contextPath)) {
+    const wantedRoot = repoRootRef.current;
+    if (
+      !repositoryContainsContext(root ?? null, contextPath) ||
+      (wantedRoot &&
+        root &&
+        normalizedContextPath(root) !== normalizedContextPath(wantedRoot))
+    ) {
       void refresh({ remote: "never" });
       return;
     }
@@ -623,7 +640,12 @@ export function useSourceControl(
         !explicitRoot ||
         (!!root &&
           normalizedContextPath(root) === normalizedContextPath(explicitRoot));
-      if (fresh && rootMatches && stateRef.current.hasRepo) {
+      if (
+        fresh &&
+        rootMatches &&
+        stateRef.current.hasRepo &&
+        !stateRef.current.isLoading
+      ) {
         setState((current) =>
           current.contextPath === contextPath
             ? current

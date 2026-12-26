@@ -8,29 +8,29 @@ function phaseText(phase: RepoSyncItem["phase"]): {
 } {
   switch (phase.kind) {
     case "pending":
-      return { text: "Waiting", tone: "muted" };
+      return { text: "等待中", tone: "muted" };
     case "fetching":
-      return { text: "Fetching…", tone: "active" };
+      return { text: "正在获取", tone: "active" };
     case "pulling":
-      return { text: `Pulling ${phase.commits}…`, tone: "active" };
+      return { text: `正在拉取 ${phase.commits} 个提交`, tone: "active" };
     case "pulled":
       return {
-        text: `Pulled ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        text: `已拉取 ${phase.commits} 个提交`,
         tone: "good",
       };
     case "pushing":
-      return { text: `Pushing ${phase.commits}…`, tone: "active" };
+      return { text: `正在推送 ${phase.commits} 个提交`, tone: "active" };
     case "pushed":
       return {
-        text: `Pushed ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        text: `已推送 ${phase.commits} 个提交`,
         tone: "good",
       };
     case "up-to-date":
-      return { text: "Up to date", tone: "muted" };
+      return { text: "已是最新", tone: "muted" };
     case "no-upstream":
-      return { text: "No upstream", tone: "warn" };
+      return { text: "没有上游分支", tone: "warn" };
     case "diverged":
-      return { text: "Diverged, resolve manually", tone: "warn" };
+      return { text: "已分叉，需手动处理", tone: "warn" };
     case "failed":
       return { text: phase.error, tone: "bad" };
   }
@@ -48,11 +48,7 @@ const TONE_CLASS = {
  * Inline per-repo progress for the remote-action dialogs, mirroring the
  * panel's SyncProgressList.
  */
-export function DialogSyncProgress({
-  progress,
-}: {
-  progress: SyncProgress;
-}) {
+export function DialogSyncProgress({ progress }: { progress: SyncProgress }) {
   const done = progress.items.filter(
     (i) =>
       i.phase.kind !== "pending" &&
@@ -67,7 +63,7 @@ export function DialogSyncProgress({
         <span className="text-[10.5px] font-medium text-foreground/85">
           {progress.running
             ? `Working on ${Math.min(done + 1, progress.items.length)}/${progress.items.length}`
-            : `${progress.items.length} ${progress.items.length === 1 ? "repo" : "repos"} finished`}
+            : `${progress.items.length} 个仓库已完成`}
         </span>
       </div>
       <ul className="flex flex-col gap-0.5">

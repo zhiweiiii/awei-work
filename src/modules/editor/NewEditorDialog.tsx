@@ -84,7 +84,7 @@ export function NewEditorDialog({
       return;
     const trimmed = name.trim().replace(/\\/g, "/");
     if (!trimmed) {
-      setError("Name is required");
+      setError("请输入文件名");
       return;
     }
     if (
@@ -93,11 +93,11 @@ export function NewEditorDialog({
       /[\u0000-\u001f]/.test(trimmed) ||
       trimmed.split("/").some((part) => !part || part === "." || part === "..")
     ) {
-      setError("Path must be relative");
+      setError("请使用相对路径");
       return;
     }
     if (!rootPath) {
-      setError("No workspace root");
+      setError("没有打开的目录");
       return;
     }
     const path = joinPath(rootPath.replace(/\\/g, "/"), trimmed);
@@ -129,16 +129,15 @@ export function NewEditorDialog({
         <DialogHeader>
           <DialogTitle className="flex gap-1.75">
             <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.75} />
-            New file
+            新建文件
           </DialogTitle>
           <DialogDescription>
-            Filename (relative to workspace root). The extension determines the
-            language mode.
+            文件名，相对当前目录。扩展名决定语言模式。
           </DialogDescription>
         </DialogHeader>
         <Input
           ref={inputRef}
-          aria-label="Filename"
+          aria-label="文件名"
           value={name}
           disabled={busy}
           onCompositionStart={() => {
@@ -175,10 +174,10 @@ export function NewEditorDialog({
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            取消
           </Button>
           <Button disabled={busy} onClick={() => void submit()}>
-            {busy ? "Creating..." : "Create"}
+            {busy ? "正在创建" : "创建"}
           </Button>
         </DialogFooter>
       </DialogContent>

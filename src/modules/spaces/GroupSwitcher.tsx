@@ -87,7 +87,7 @@ export function GroupSwitcher({
 
   const startCreate = () => {
     editing.current = true;
-    setDraft(`Group ${spaces.length + 1}`);
+    setDraft(`分组 ${spaces.length + 1}`);
     setCreating(true);
     setRenamingId(null);
   };
@@ -131,7 +131,7 @@ export function GroupSwitcher({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 shrink-0 gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="h-7 shrink-0 gap-1 rounded-md px-2 text-[11.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
           title="切换"
           aria-label="切换"
         >
@@ -159,7 +159,7 @@ export function GroupSwitcher({
               <div key={space.id} className="px-1.5 py-1">
                 <input
                   ref={focusInput}
-                  aria-label="Group name"
+                  aria-label="分组名称"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -225,8 +225,8 @@ export function GroupSwitcher({
                 )}
                 <button
                   type="button"
-                  title="Rename"
-                  aria-label={`Rename ${space.name}`}
+                  title="重命名"
+                  aria-label={`重命名 ${space.name}`}
                   onKeyDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -244,8 +244,8 @@ export function GroupSwitcher({
                 {spaces.length > 1 && (
                   <button
                     type="button"
-                    title="Delete group"
-                    aria-label={`Delete ${space.name}`}
+                    title="删除分组"
+                    aria-label={`删除 ${space.name}`}
                     onKeyDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -267,7 +267,7 @@ export function GroupSwitcher({
                   data-project-drop-space={space.id}
                   id={`group-projects-${space.id}`}
                   aria-label={`${space.name} 项目`}
-                  className="ml-3 border-l border-border/60 pl-1"
+                  className="terax-reveal ml-3 border-l border-border/60 pl-1"
                 >
                   <ProjectList
                     projects={projectsBySpace.get(space.id) ?? []}
@@ -298,7 +298,7 @@ export function GroupSwitcher({
           <div className="px-1.5 py-1">
             <input
               ref={focusInput}
-              aria-label="New group name"
+              aria-label="新分组名称"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -309,7 +309,7 @@ export function GroupSwitcher({
                 else if (e.key === "Escape") cancel();
               }}
               onBlur={commit}
-              placeholder="Group name"
+              placeholder="分组名称"
               className="w-full rounded border border-border bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
             />
           </div>

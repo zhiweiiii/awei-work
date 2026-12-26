@@ -119,7 +119,7 @@ export function WindowBar({
           <div
             key={tab.id}
             className={cn(
-              "group flex h-7 w-32 shrink-0 items-center rounded-md px-1 text-[11px]",
+              "terax-pill-in group flex h-7 w-32 shrink-0 items-center rounded-md px-1 text-[11px]",
               activeId === tab.id
                 ? "bg-accent text-foreground"
                 : "text-muted-foreground hover:bg-accent/60",

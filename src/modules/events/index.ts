@@ -11,6 +11,8 @@ import { useEffect, useRef } from "react";
  *    Files move under the app all the time (the agent, another editor, git
  *    commands in a terminal), so anything showing file-derived data has to
  *    react to these or it shows stale caches.
+ *  - repositories: `git:changed`, the roots whose working tree, index or refs
+ *    moved, from the recursive Rust watch.
  *  - context: `context:changed`, emitted when the command line (project) the
  *    side panels follow switches, carrying the new owner's cwd.
  */
@@ -33,6 +35,7 @@ export type ContextChangedEvent = {
 export type AppEventMap = {
   "fs:changed": FsChangedEvent;
   "fs:written": FsWrittenEvent;
+  "git:changed": string[];
   "context:changed": ContextChangedEvent;
 };
 
@@ -107,6 +110,17 @@ export function bridgeNativeFileEvents(): () => void {
     })
     .catch((error) =>
       console.error("[awei-work] filesystem listener failed:", error),
+    );
+  void window
+    .listen<string[]>("git:changed", (e) => {
+      if (alive) emitEvent("git:changed", e.payload);
+    })
+    .then((un) => {
+      if (alive) unsubs.push(un);
+      else un();
+    })
+    .catch((error) =>
+      console.error("[awei-work] repository listener failed:", error),
     );
   void window
     .listen<FsWrittenEvent>("fs:file-written", (e) => {

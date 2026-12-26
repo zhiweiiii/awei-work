@@ -74,7 +74,7 @@ export function InlineInput({
     try {
       accepted = await onCommit(value);
     } catch (error) {
-      toast.error(`Could not save filename: ${String(error)}`);
+      toast.error(`保存文件名失败：${String(error)}`);
     } finally {
       if (aliveRef.current) {
         setPending(false);

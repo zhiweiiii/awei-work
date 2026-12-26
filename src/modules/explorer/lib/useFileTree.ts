@@ -442,7 +442,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return true;
       }
       if (!validEntryName(trimmed)) {
-        toast.error("名称不能包含 \\ / : * ? \" < > |");
+        toast.error('名称不能包含 \\ / : * ? " < > |');
         return false;
       }
       const epoch = scopeRef.current.epoch;
@@ -454,7 +454,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         if (mountedRef.current && scopeRef.current.epoch === epoch)
           await fetchChildren(pendingCreate.parentPath);
       } catch (e) {
-        toast.error(`Create failed: ${String(e)}`);
+        toast.error(`创建失败：${String(e)}`);
         return false;
       }
       if (mountedRef.current && scopeRef.current.epoch === epoch)
@@ -484,7 +484,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         return true;
       }
       if (!validEntryName(trimmed)) {
-        toast.error("名称不能包含 \\ / : * ? \" < > |");
+        toast.error('名称不能包含 \\ / : * ? " < > |');
         return false;
       }
       const epoch = scopeRef.current.epoch;
@@ -500,7 +500,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
           return true;
         await fetchChildren(parent);
       } catch (e) {
-        toast.error(`Rename failed: ${String(e)}`);
+        toast.error(`重命名失败：${String(e)}`);
         return false;
       }
       if (mountedRef.current && scopeRef.current.epoch === epoch)
@@ -520,7 +520,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         if (!mountedRef.current || scopeRef.current.epoch !== epoch) return;
         await fetchChildren(dirname(path));
       } catch (e) {
-        toast.error(`Delete failed: ${String(e)}`);
+        toast.error(`删除失败：${String(e)}`);
       }
     },
     [fetchChildren, options, mutationScopeCurrent],
@@ -551,7 +551,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         if (!mountedRef.current || scopeRef.current.epoch !== epoch) return;
         await Promise.all([fetchChildren(dirname(from)), fetchChildren(toDir)]);
       } catch (e) {
-        toast.error(`Move failed: ${String(e)}`);
+        toast.error(`移动失败：${String(e)}`);
       }
     },
     [fetchChildren, options, mutationScopeCurrent],

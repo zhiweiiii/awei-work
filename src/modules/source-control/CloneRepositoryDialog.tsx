@@ -1,3 +1,5 @@
+import { errorToast } from "@/lib/errorToast";
+import { native } from "@/lib/native";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -65,22 +67,22 @@ export function CloneRepositoryDialog({
     const trimmedUrl = url.trim();
     const trimmedTarget = targetDir.trim();
     if (!trimmedUrl) {
-      setError("Repository URL is required");
+      setError("请输入仓库地址");
       return;
     }
     if (!trimmedTarget) {
-      setError("Target directory is required");
+      setError("请输入目标目录");
       return;
     }
     setError(null);
     await run(
       () => onClone(trimmedUrl, trimmedTarget, { shallow, recurseSubmodules }),
       () => {
-        toast.success(`Cloned into ${trimmedTarget}`);
+        toast.success(`已克隆到 ${trimmedTarget}`);
         onCloned(trimmedTarget);
         onOpenChange(false);
       },
-      "Could not clone repository",
+      "克隆仓库失败",
       (error) => setError(String(error)),
     );
   };
@@ -104,11 +106,10 @@ export function CloneRepositoryDialog({
               size={16}
               strokeWidth={1.75}
             />
-            Clone repository
+            克隆仓库
           </DialogTitle>
           <DialogDescription>
-            Clone a remote repository into a local directory. After the clone
-            finishes the workspace is rescanned for repositories.
+            把远程仓库克隆到本机目录，完成后自动重新扫描仓库。
           </DialogDescription>
         </DialogHeader>
 
@@ -118,7 +119,7 @@ export function CloneRepositoryDialog({
               htmlFor={`${formId}-url`}
               className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground/85"
             >
-              Repository URL
+              仓库地址
             </label>
             <Input
               id={`${formId}-url`}
@@ -145,26 +146,46 @@ export function CloneRepositoryDialog({
               htmlFor={`${formId}-target`}
               className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground/85"
             >
-              Target directory
+              目标目录
             </label>
-            <Input
-              id={`${formId}-target`}
-              value={targetDir}
-              disabled={busy}
-              onChange={(e) => {
-                setTargetDir(e.target.value);
-                setError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void submit();
+            <div className="flex items-center gap-1.5">
+              <Input
+                id={`${formId}-target`}
+                value={targetDir}
+                disabled={busy}
+                onChange={(e) => {
+                  setTargetDir(e.target.value);
+                  setError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                className="rounded-lg font-mono text-[11.5px]"
+                placeholder="D:\projects\my-repo"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void native
+                    .pickFolder(targetDir || null)
+                    .then((path) => {
+                      if (!path) return;
+                      setTargetDir(path);
+                      setError(null);
+                    })
+                    .catch((err) => errorToast("打开文件夹选择窗口失败", err))
                 }
-              }}
-              className="rounded-lg font-mono text-[11.5px]"
-              placeholder="D:\projects\my-repo"
-            />
+              >
+                浏览
+              </Button>
+            </div>
           </div>
           <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
             <label
@@ -173,13 +194,13 @@ export function CloneRepositoryDialog({
             >
               <Checkbox
                 id={`${formId}-shallow`}
-                aria-label="Shallow clone"
+                aria-label="浅克隆"
                 checked={shallow}
                 disabled={busy}
                 onCheckedChange={(checked) => setShallow(checked === true)}
                 className="size-3.5"
               />
-              Shallow (depth 1)
+              浅克隆，只取最新提交
             </label>
             <label
               htmlFor={`${formId}-submodules`}
@@ -187,7 +208,7 @@ export function CloneRepositoryDialog({
             >
               <Checkbox
                 id={`${formId}-submodules`}
-                aria-label="Recurse submodules"
+                aria-label="包含子模块"
                 checked={recurseSubmodules}
                 disabled={busy}
                 onCheckedChange={(checked) =>
@@ -195,7 +216,7 @@ export function CloneRepositoryDialog({
                 }
                 className="size-3.5"
               />
-              Recurse submodules
+              包含子模块
             </label>
           </div>
           {error ? (
@@ -211,16 +232,16 @@ export function CloneRepositoryDialog({
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            取消
           </Button>
           <Button disabled={busy} onClick={() => void submit()}>
             {busy ? (
               <>
                 <Spinner className="size-3" />
-                Cloning…
+                正在克隆
               </>
             ) : (
-              "Clone"
+              "克隆"
             )}
           </Button>
         </DialogFooter>

@@ -24,9 +24,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -45,7 +43,6 @@ import { gatewayCommitMessageModels } from "@/lib/gitCommitMessageModel";
 import { type GitRepoHead, type GitStatusSnapshot, native } from "@/lib/native";
 import { pathBasename as basename } from "@/lib/pathIdentity";
 import { cn } from "@/lib/utils";
-import { useAsyncQuery } from "@/modules/command-palette/hooks/useAsyncQuery";
 import {
   copyToClipboard,
   revealInFinder,
@@ -59,21 +56,17 @@ import { joinPath } from "@/modules/explorer/lib/useFileTree";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
 import {
-  Alert02Icon,
-  ArrowDown01Icon,
-  ArrowUp01Icon,
   CheckmarkCircle01Icon,
   ChevronDownIcon,
+  Clock01Icon,
+  MoreHorizontalIcon,
+  SentIcon,
+  Undo02Icon,
   ChevronRightIcon,
-  CloudDownloadIcon,
-  Download01Icon,
-  Edit02Icon,
   Folder01Icon,
-  FolderCloudIcon,
   FolderGitTwoIcon,
   Refresh01Icon,
   SparklesIcon,
-  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -92,10 +85,6 @@ import { toast } from "sonner";
 import { PushDialog } from "./PushDialog";
 import { gitDialogLayout } from "./gitDialogLayout";
 import {
-  defaultLocalNameForRemote,
-  RemoteCheckoutRow,
-} from "./RemoteCheckoutRow";
-import {
   repositoryTargetIsPending,
   type SourceControlRepositoryTarget,
 } from "./repositoryTarget";
@@ -106,13 +95,13 @@ import type {
   RepoSyncItem,
   SyncProgress,
 } from "./useMultiRepoSourceControl";
+import { type RemoteStep, RemoteStatusRow } from "./RemoteStatusRow";
 import type { RepoStatusEntry } from "./useRepoStatuses";
 import type { SourceControlSummary } from "./useSourceControl";
 import { changeTreeRows, type ChangeTreeRow } from "./lib/changeTree";
 import {
   type CheckState,
   type SourceControlFileEntry,
-  type SourceControlPanelAction,
   useSourceControlPanel,
 } from "./useSourceControlPanel";
 
@@ -127,7 +116,8 @@ type Props = {
     title?: string;
   }) => void;
   onOpenFile?: (absolutePath: string) => void;
-  onNavigateToPath?: (path: string) => void;
+  onAttachToAgent?: (absolutePath: string) => void;
+  onOpenHistory?: (repoRoot: string, branch: string | null) => void;
   repositoryTarget: SourceControlRepositoryTarget;
   onFollowRepositoryContext: () => void;
   /** Optional extra content rendered in the panel header (e.g. multi-repo selector). */
@@ -164,32 +154,32 @@ function syncPhaseText(phase: RepoSyncItem["phase"]): {
 } {
   switch (phase.kind) {
     case "pending":
-      return { text: "Waiting", tone: "muted" };
+      return { text: "等待中", tone: "muted" };
     case "fetching":
-      return { text: "Fetching…", tone: "active" };
+      return { text: "正在获取", tone: "active" };
     case "pulling":
       return {
-        text: `Pulling ${phase.commits}…`,
+        text: `正在拉取 ${phase.commits} 个提交`,
         tone: "active",
       };
     case "pulled":
       return {
-        text: `Pulled ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        text: `已拉取 ${phase.commits} 个提交`,
         tone: "good",
       };
     case "pushing":
-      return { text: `Pushing ${phase.commits}…`, tone: "active" };
+      return { text: `正在推送 ${phase.commits} 个提交`, tone: "active" };
     case "pushed":
       return {
-        text: `Pushed ${phase.commits} ${phase.commits === 1 ? "commit" : "commits"}`,
+        text: `已推送 ${phase.commits} 个提交`,
         tone: "good",
       };
     case "up-to-date":
-      return { text: "Up to date", tone: "muted" };
+      return { text: "已是最新", tone: "muted" };
     case "no-upstream":
-      return { text: "No upstream", tone: "warn" };
+      return { text: "没有上游分支", tone: "warn" };
     case "diverged":
-      return { text: "Diverged — resolve manually", tone: "warn" };
+      return { text: "已分叉，需手动处理", tone: "warn" };
     case "failed":
       return { text: phase.error, tone: "bad" };
   }
@@ -223,8 +213,8 @@ function SyncProgressList({
         {progress.running ? <Spinner className="size-3" /> : null}
         <span className="text-[11px] font-medium text-foreground/85">
           {progress.running
-            ? `Syncing ${Math.min(done + 1, progress.items.length)}/${progress.items.length}`
-            : `Synced ${progress.items.length} repos`}
+            ? `正在同步 ${Math.min(done + 1, progress.items.length)}/${progress.items.length}`
+            : `已同步 ${progress.items.length} 个仓库`}
         </span>
         {!progress.running && onDismiss ? (
           <button
@@ -232,7 +222,7 @@ function SyncProgressList({
             onClick={onDismiss}
             className="ml-auto cursor-pointer rounded px-1 text-[10px] text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
           >
-            Dismiss
+            关闭
           </button>
         ) : null}
       </div>
@@ -262,15 +252,13 @@ const SOURCE_CONTROL_TOOLTIP_CLASS =
   "border border-border/70 bg-zinc-950 text-zinc-100 shadow-lg shadow-black/30 dark:border-border/60 dark:bg-zinc-950 dark:text-zinc-100";
 
 const ROW_HEIGHTS = {
-  banner: 32,
   header: 30,
   repo: 26,
   folder: 24,
-  entry: 30,
+  entry: 28,
 } as const;
 
 type RowDescriptor =
-  | { kind: "banner-diverged"; key: string }
   | {
       kind: "repo-header";
       key: string;
@@ -281,323 +269,34 @@ type RowDescriptor =
   | { kind: "list-header"; key: string; count: number }
   | ChangeTreeRow;
 
-function upstreamBadgeLabel(upstream: string | null | undefined): string {
-  if (!upstream) return "No upstream";
-  return upstream;
-}
-
-function statusAccent(code: string): string {
+function statusColor(code: string): string {
   switch (code) {
     case "A":
-      return "bg-emerald-500/85";
     case "U":
-      return "bg-teal-500/85";
-    case "M":
-      return "bg-amber-500/85";
+      return "text-emerald-600 dark:text-emerald-500";
     case "D":
-      return "bg-rose-500/85";
+    case "!":
+      return "text-rose-600 dark:text-rose-500";
     case "R":
-      return "bg-sky-500/85";
+      return "text-sky-600 dark:text-sky-500";
     default:
-      return "bg-muted-foreground/40";
+      return "text-amber-600 dark:text-amber-500";
   }
 }
+
+const STATUS_NAMES: Record<string, string> = {
+  A: "新增",
+  U: "未跟踪",
+  M: "已修改",
+  D: "已删除",
+  R: "已重命名",
+  "!": "有冲突",
+};
 
 function checkboxValue(state: CheckState): boolean | "indeterminate" {
   if (state === "checked") return true;
   if (state === "indeterminate") return "indeterminate";
   return false;
-}
-
-function BranchDropdown({
-  repoRoot,
-  repoLabel,
-  displayRepoRoot,
-  repositoryTarget,
-  onFollowRepositoryContext,
-  onNavigateToPath,
-  onRefresh,
-  runAction,
-  actionBusy,
-}: {
-  repoRoot: string | null;
-  repoLabel: string;
-  displayRepoRoot: string | null;
-  repositoryTarget: SourceControlRepositoryTarget;
-  onFollowRepositoryContext: () => void;
-  onNavigateToPath?: (path: string) => void;
-  onRefresh: () => void;
-  runAction: SourceControlPanelAction;
-  actionBusy: string | null;
-}) {
-  const [open, setOpen] = useState(false);
-  const workspace = LOCAL_WORKSPACE;
-  const [pendingRemote, setPendingRemote] = useState<{
-    remote: string;
-    local: string;
-  } | null>(null);
-  const readBranches = useCallback(async () => {
-    if (!repoRoot) return [];
-    return (await native.gitListBranches(repoRoot, workspace)).branches;
-  }, [repoRoot]);
-  const query = useAsyncQuery({
-    enabled: open && !!repoRoot,
-    term: "",
-    minLength: 0,
-    debounceMs: 0,
-    scopeKey: JSON.stringify([repoRoot, workspaceScopeKey(workspace)]),
-    run: readBranches,
-  });
-  const { results: branches, loading, error } = query;
-  const checkingOut = actionBusy !== null;
-  const checkout = useCallback(
-    async (branch: string, localName?: string) => {
-      if (!repoRoot) return;
-      const succeeded = await runAction(
-        "checkout",
-        async (operationWorkspace, ensureCurrent) => {
-          await native.gitCheckoutBranch(
-            repoRoot,
-            branch,
-            localName,
-            operationWorkspace,
-          );
-          ensureCurrent();
-        },
-      );
-      if (succeeded) {
-        setPendingRemote(null);
-        setOpen(false);
-        onRefresh();
-      }
-    },
-    [repoRoot, runAction, onRefresh],
-  );
-  const handleCheckout = useCallback(
-    (branch: string) => checkout(branch),
-    [checkout],
-  );
-  const handleRemoteCheckout = useCallback(async () => {
-    if (!pendingRemote?.local.trim()) return;
-    await checkout(pendingRemote.remote, pendingRemote.local.trim());
-  }, [checkout, pendingRemote]);
-
-  const localBranches = useMemo(
-    () => branches.filter((b) => b.kind === "local"),
-    [branches],
-  );
-  const remotes = useMemo(
-    () => branches.filter((b) => b.kind === "remote"),
-    [branches],
-  );
-  const worktrees = useMemo(
-    () => branches.filter((b) => b.kind === "worktree"),
-    [branches],
-  );
-
-  return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={(next) => {
-        if (checkingOut) return;
-        setOpen(next);
-        if (!next) setPendingRemote(null);
-      }}
-    >
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          disabled={checkingOut}
-          title={displayRepoRoot ?? repoLabel}
-          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/5 px-2 py-1 text-[11.5px] font-medium leading-none text-foreground transition-colors hover:bg-foreground/10 disabled:cursor-default disabled:opacity-70"
-        >
-          <HugeiconsIcon
-            icon={FolderGitTwoIcon}
-            size={12}
-            strokeWidth={1.9}
-            className="shrink-0 text-muted-foreground"
-          />
-          {displayRepoRoot ? (
-            <>
-              <span className="max-w-22 truncate">
-                {basename(displayRepoRoot)}
-              </span>
-              <span className="text-muted-foreground/60">/</span>
-            </>
-          ) : null}
-          <span className="max-w-24 truncate">{repoLabel}</span>
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        {displayRepoRoot ? (
-          <>
-            <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
-              Repository
-            </DropdownMenuLabel>
-            <div
-              className="truncate px-2 pb-1.5 text-[11px] text-muted-foreground"
-              title={displayRepoRoot}
-            >
-              {displayRepoRoot}
-            </div>
-            {repositoryTarget.mode === "fixed" ? (
-              <DropdownMenuItem
-                onSelect={() => {
-                  onFollowRepositoryContext();
-                  setOpen(false);
-                }}
-                className="cursor-pointer text-[12px]"
-              >
-                Follow Active Context
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
-        {loading ? (
-          <div className="flex items-center gap-2 px-3 py-3 text-[11px] text-muted-foreground">
-            <Spinner className="size-3" />
-            Loading branches…
-          </div>
-        ) : error ? (
-          <div className="px-3 py-3 text-[11px] leading-snug text-destructive">
-            {error}
-            <Button size="xs" variant="ghost" onClick={query.retry}>
-              Retry
-            </Button>
-          </div>
-        ) : (
-          <>
-            {pendingRemote ? (
-              <>
-                <RemoteCheckoutRow
-                  remote={pendingRemote.remote}
-                  value={pendingRemote.local}
-                  onChange={(value) =>
-                    setPendingRemote((current) =>
-                      current ? { ...current, local: value } : current,
-                    )
-                  }
-                  busy={checkingOut}
-                  onConfirm={() => void handleRemoteCheckout()}
-                  onCancel={() => setPendingRemote(null)}
-                />
-                <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
-              </>
-            ) : null}
-            {localBranches.length > 0 && (
-              <>
-                <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
-                  Local Branches
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {localBranches.map((b) => (
-                    <DropdownMenuItem
-                      key={b.name}
-                      disabled={checkingOut || b.isHead}
-                      onSelect={() => void handleCheckout(b.name)}
-                      className="flex cursor-pointer items-center gap-2 text-[12px]"
-                    >
-                      {b.isHead ? (
-                        <HugeiconsIcon
-                          icon={Tick02Icon}
-                          size={14}
-                          strokeWidth={1.8}
-                          className="shrink-0"
-                        />
-                      ) : (
-                        <span className="w-3.5 shrink-0" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{b.name}</span>
-                      {b.upstream ? (
-                        <span className="shrink-0 truncate text-[10px] text-muted-foreground/60">
-                          → {b.upstream}
-                        </span>
-                      ) : null}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </>
-            )}
-            {remotes.length > 0 && (
-              <>
-                {(localBranches.length > 0 || pendingRemote) && (
-                  <DropdownMenuSeparator />
-                )}
-                <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
-                  Remote Branches: checkout as a new local branch
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {remotes.map((b) => (
-                    <DropdownMenuItem
-                      key={b.name}
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        setPendingRemote({
-                          remote: b.name,
-                          local: defaultLocalNameForRemote(b.name),
-                        });
-                      }}
-                      className="flex cursor-pointer items-center gap-2 text-[12px]"
-                    >
-                      <HugeiconsIcon
-                        icon={CloudDownloadIcon}
-                        size={13}
-                        strokeWidth={1.8}
-                        className="shrink-0 text-sky-500/80"
-                      />
-                      <span className="min-w-0 flex-1 truncate">{b.name}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </>
-            )}
-            {worktrees.length > 0 && (
-              <>
-                {localBranches.length > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
-                  Worktrees
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {worktrees.map((b) => (
-                    <DropdownMenuItem
-                      key={b.worktreePath ?? b.name}
-                      onSelect={() => {
-                        if (b.worktreePath && onNavigateToPath) {
-                          onNavigateToPath(b.worktreePath);
-                        }
-                      }}
-                      className="flex cursor-pointer items-center gap-2 text-[12px]"
-                    >
-                      <HugeiconsIcon
-                        icon={Folder01Icon}
-                        size={14}
-                        strokeWidth={1.5}
-                        className="shrink-0 text-muted-foreground"
-                      />
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate">{b.name}</span>
-                        {b.worktreePath && (
-                          <span className="truncate text-[10px] text-muted-foreground">
-                            {b.worktreePath}
-                          </span>
-                        )}
-                      </div>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </>
-            )}
-            {branches.length === 0 && (
-              <div className="px-3 py-3 text-[11px] text-muted-foreground">
-                No branches found.
-              </div>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 export const SourceControlPanel = memo(function SourceControlPanel(
@@ -618,7 +317,8 @@ function ScopedSourceControlPanel({
   sourceControl,
   onOpenDiff,
   onOpenFile,
-  onNavigateToPath,
+  onAttachToAgent,
+  onOpenHistory,
   repositoryTarget,
   onFollowRepositoryContext,
   headerExtra,
@@ -692,9 +392,9 @@ function ScopedSourceControlPanel({
   const panelState = fixedTargetPending ? "loading" : scm.panelState;
   const isRefreshing = panelState === "loading";
   const repoLabel = useMemo(() => {
-    if (fixedTargetPending) return "Loading";
-    if (!scm.status) return "Source Control";
-    return scm.status.isDetached ? "detached" : scm.status.branch;
+    if (fixedTargetPending) return "正在加载";
+    if (!scm.status) return "版本管理";
+    return scm.status.isDetached ? "游离 HEAD" : scm.status.branch;
   }, [fixedTargetPending, scm.status]);
 
   const commitShortcut = "Ctrl+Enter";
@@ -711,32 +411,13 @@ function ScopedSourceControlPanel({
     scm.commitMessage.trim().length > 0 &&
     !fixedTargetPending &&
     !scm.actionBusy;
-  const commitDisabledReason = scm.actionBusy
-    ? "Wait for the current Git action to finish."
-    : stagedRepoCount === 0
-      ? "Stage changes to enable commit."
-      : scm.commitMessage.trim().length === 0
-        ? "Enter a commit message."
-        : null;
-  const commitHint = canCommit
-    ? `Commit with ${commitShortcut}.`
-    : (commitDisabledReason ?? `Commit with ${commitShortcut}.`);
-  const PULL_COMMIT_PUSH_HINT =
-    "自动保存本地修改、拉取并恢复暂存状态，再提交和推送；冲突时保留备份并停止。";
-  const commitAndPushHint = canCommit
-    ? PULL_COMMIT_PUSH_HINT
-    : (commitDisabledReason ?? PULL_COMMIT_PUSH_HINT);
-  const pushHint = scm.pushHint ?? "Push is unavailable right now.";
-  const pushDisabledReason = fixedTargetPending
-    ? "Wait for the selected repository to finish loading."
-    : scm.actionBusy
-      ? "Wait for the current Git action to finish."
-      : pushHint;
+  const conflictCount = scm.fileEntries.filter(
+    (file) => file.statusCode === "!",
+  ).length;
   // Aggregate, like changedCount: the staged count under the commit box has to
   // match what Commit will actually include across every repo.
   const stagedCount = scm.fileEntries.filter((f) => f.staged).length;
 
-  const planLoading = scm.actionBusy === "push-preview";
   const pullBusy = scm.actionBusy === "pull";
   const draftKey = commitMessageDraftKey(
     workspaceScopeKey(LOCAL_WORKSPACE),
@@ -821,20 +502,7 @@ function ScopedSourceControlPanel({
     }
   }, [draftKey, scm.repoGroups, scm.repo, sourceControl.repo]);
   const changedCount = scm.fileEntries.length;
-  const pushStatusLabel = upstreamBadgeLabel(scm.status?.upstream);
   const hasUpstream = !!scm.status?.upstream;
-  const isDiverged =
-    !!scm.status && scm.status.ahead > 0 && scm.status.behind > 0;
-
-  const canPull =
-    hasUpstream &&
-    !!scm.status &&
-    scm.status.behind > 0 &&
-    !isDiverged &&
-    !fixedTargetPending &&
-    !scm.actionBusy &&
-    !sourceControl.busyAction &&
-    !pullBusy;
   const canFetch =
     hasUpstream &&
     !fixedTargetPending &&
@@ -851,16 +519,18 @@ function ScopedSourceControlPanel({
     return null;
   }, [scm.actionError, scm.actionMessage, scm.remoteError]);
 
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const submitCommit = (andPush: boolean) => {
+    if (canCommit) void (andPush ? scm.commitAndPush() : scm.commit());
+    else if (stagedRepoCount > 0 && !scm.actionBusy)
+      messageRef.current?.focus();
+  };
+
   const handleCommitShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      canCommit
-    ) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      void scm.commit();
-      return;
+      submitCommit(false);
     }
   };
 
@@ -872,7 +542,7 @@ function ScopedSourceControlPanel({
     void scm
       .refresh()
       .catch((error) => {
-        if (scm.isCurrent()) errorToast("Git refresh failed", error);
+        if (scm.isCurrent()) errorToast("Git 刷新失败", error);
       })
       .finally(() => {
         if (!mountedRef.current || !scm.isCurrent()) return;
@@ -914,6 +584,54 @@ function ScopedSourceControlPanel({
     });
   }, [refreshAllRepoStatuses, repoList, scm]);
 
+  const handleMergeRemote = useCallback(async () => {
+    const root = scm.repo?.repoRoot;
+    if (!root) return;
+    await scm.runAction("pull", async (_workspace, ensureCurrent) => {
+      let failure: unknown = null;
+      try {
+        await native.gitPullAdvanced(root, "merge");
+      } catch (error) {
+        failure = error;
+      }
+      ensureCurrent();
+      const fresh = await native.gitStatus(root);
+      ensureCurrent();
+      await scm.refresh();
+      ensureCurrent();
+      if (fresh.changedFiles.some((file) => file.statusLabel === "Unmerged"))
+        throw new Error(
+          "合并出现冲突。请处理标有“!”的文件，勾选表示已解决，再提交完成合并。",
+        );
+      if (failure) throw failure;
+      toast.success("已合并远程提交");
+    });
+  }, [scm]);
+
+  const handlePublish = useCallback(async () => {
+    const root = scm.repo?.repoRoot;
+    if (!root) return;
+    await scm.runAction("push", async (workspace, ensureCurrent) => {
+      const remotes = await native.gitRemoteList(root, workspace);
+      ensureCurrent();
+      const remote =
+        remotes.find((item) => item.name === "origin") ??
+        (remotes.length === 1 ? remotes[0] : undefined);
+      if (!remote) {
+        if (remotes.length === 0) onManageRemotes?.();
+        throw new Error(
+          remotes.length === 0
+            ? "还没有远程仓库，请先添加一个。"
+            : "有多个远程仓库且没有 origin，请在终端指定推送目标。",
+        );
+      }
+      await native.gitPushAdvanced(root, { remote: remote.name });
+      ensureCurrent();
+      await scm.refresh();
+      toast.success(`已发布到 ${remote.name}`);
+    });
+  }, [onManageRemotes, scm]);
+
   const handlePushPreview = useCallback(async () => {
     if (!buildPushPlan) {
       await scm.push();
@@ -928,9 +646,6 @@ function ScopedSourceControlPanel({
 
   const rows = useMemo<RowDescriptor[]>(() => {
     const result: RowDescriptor[] = [];
-    if (isDiverged) {
-      result.push({ kind: "banner-diverged", key: "banner-diverged" });
-    }
     if (changedCount > 0) {
       result.push({
         kind: "list-header",
@@ -966,13 +681,7 @@ function ScopedSourceControlPanel({
       }
     }
     return result;
-  }, [
-    changedCount,
-    collapsedGroups,
-    isDiverged,
-    scm.fileEntries,
-    scm.repoGroups,
-  ]);
+  }, [changedCount, collapsedGroups, scm.fileEntries, scm.repoGroups]);
 
   const rowKeyToIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -1002,8 +711,6 @@ function ScopedSourceControlPanel({
       const row = rows[index];
       if (!row) return ROW_HEIGHTS.entry;
       switch (row.kind) {
-        case "banner-diverged":
-          return ROW_HEIGHTS.banner;
         case "list-header":
           return ROW_HEIGHTS.header;
         case "repo-header":
@@ -1102,7 +809,7 @@ function ScopedSourceControlPanel({
         case "D": {
           if (meta) break;
           const entry = focusedEntry();
-          if (entry?.unstaged) {
+          if (entry?.unstaged && entry.statusCode !== "!") {
             event.preventDefault();
             scm.requestDiscardFile(entry);
           }
@@ -1116,141 +823,152 @@ function ScopedSourceControlPanel({
   if (!open) return null;
 
   const fetchBusy = sourceControl.busyAction === "fetch";
+  const openHistory = () => {
+    if (scm.repo)
+      onOpenHistory?.(scm.repo.repoRoot, scm.status?.branch ?? null);
+  };
+  const committing =
+    scm.actionBusy === "commit" || scm.actionBusy === "commit-and-push";
+  const commitLabel = committing
+    ? "正在提交"
+    : stagedCount === 0
+      ? conflictCount > 0
+        ? "解决冲突后勾选文件"
+        : "勾选文件后提交"
+      : stagedRepoCount > 1
+        ? `提交到 ${stagedRepoCount} 个仓库`
+        : `提交 ${stagedCount} 个文件`;
+  const remoteStep: Record<Exclude<RemoteStep, null>, () => Promise<void>> = {
+    publish: handlePublish,
+    merge: handleMergeRemote,
+    pull: handlePull,
+    push: handlePushPreview,
+  };
 
   return (
     <TooltipProvider delayDuration={800} skipDelayDuration={300}>
-      <aside className="flex h-full min-w-0 flex-col bg-card/80 backdrop-blur [contain:layout_style]">
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 pb-2.5 pt-3">
-          <div className="flex min-w-0 items-center gap-1.5">
-            {headerExtra}
-            {/* RepoBranchSelector already covers the branch axis whenever any
-                repo was discovered; the legacy branch-only button is only the
-                fallback for a context-resolved repo with no scan results. */}
-            {repoList.length > 0 ? null : (
-              <BranchDropdown
-                repoRoot={
-                  fixedTargetPending ? null : (scm.repo?.repoRoot ?? null)
-                }
-                repoLabel={repoLabel}
-                displayRepoRoot={
-                  repositoryTarget.mode === "fixed"
-                    ? repositoryTarget.repoRoot
-                    : (scm.repo?.repoRoot ?? null)
-                }
-                repositoryTarget={repositoryTarget}
-                onFollowRepositoryContext={onFollowRepositoryContext}
-                onNavigateToPath={onNavigateToPath}
-                onRefresh={handleRefresh}
-                runAction={scm.runAction}
-                actionBusy={scm.actionBusy}
-              />
-            )}
-            {scm.status && (scm.status.ahead > 0 || scm.status.behind > 0) ? (
-              <div className="flex shrink-0 items-center gap-0.5 text-[10px] font-semibold tabular-nums leading-none text-muted-foreground">
-                {scm.status.ahead > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1 py-0.5">
-                    <HugeiconsIcon
-                      icon={ArrowUp01Icon}
-                      size={9}
-                      strokeWidth={2.2}
-                    />
-                    {scm.status.ahead}
-                  </span>
-                ) : null}
-                {scm.status.behind > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1 py-0.5">
-                    <HugeiconsIcon
-                      icon={ArrowDown01Icon}
-                      size={9}
-                      strokeWidth={2.2}
-                    />
-                    {scm.status.behind}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {scm.status?.isDetached ? (
-              <span className="rounded bg-muted/55 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                detached
-              </span>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
+      <aside className="flex h-full min-w-0 flex-col [contain:layout_style]">
+        <header className="flex h-11 shrink-0 items-center gap-0.5 px-2">
+          <div className="flex min-w-0 flex-1 items-center">{headerExtra}</div>
+          <IconActionButton
+            label={
+              fetchBusy
+                ? "正在同步"
+                : repoCount > 1
+                  ? `同步 ${repoCount} 个仓库：获取并拉取`
+                  : hasUpstream
+                    ? "同步：获取并拉取"
+                    : "分支还没有远程，无法同步"
+            }
+            disabled={!canFetch}
+            onClick={handleFetch}
+            side="bottom"
+          >
+            <HugeiconsIcon
+              icon={Refresh01Icon}
+              size={14}
+              strokeWidth={1.9}
+              className={cn(
+                (fetchBusy || refreshAnimating || isRefreshing) &&
+                  "animate-spin",
+              )}
+            />
+          </IconActionButton>
+          {onOpenHistory ? (
             <IconActionButton
-              label={
-                fetchBusy
-                  ? "Syncing…"
-                  : repoCount > 1
-                    ? `Sync ${repoCount} repos (fetch + fast-forward pull, one at a time)`
-                    : "Sync (fetch + fast-forward pull)"
-              }
-              disabled={!canFetch}
-              onClick={handleFetch}
+              label="提交历史"
+              disabled={!scm.repo}
+              onClick={openHistory}
               side="bottom"
             >
-              {fetchBusy ? (
-                <Spinner className="size-3" />
-              ) : (
-                <HugeiconsIcon
-                  icon={FolderCloudIcon}
-                  size={14}
-                  strokeWidth={1.85}
-                />
-              )}
+              <HugeiconsIcon icon={Clock01Icon} size={14} strokeWidth={1.9} />
             </IconActionButton>
-            <IconActionButton
-              label={
-                pullBusy
-                  ? "Pulling…"
-                  : isDiverged
-                    ? "Branch diverged — resolve in terminal"
-                    : !hasUpstream
-                      ? "No upstream configured"
-                      : (scm.status?.behind ?? 0) === 0
-                        ? "Already up to date"
-                        : `Pull ${scm.status?.behind ?? 0} commits (merge)`
-              }
-              disabled={!canPull}
-              onClick={() => void handlePull()}
-              side="bottom"
-            >
-              {pullBusy ? (
-                <Spinner className="size-3" />
-              ) : (
-                <HugeiconsIcon
-                  icon={Download01Icon}
-                  size={14}
-                  strokeWidth={1.9}
-                />
-              )}
-            </IconActionButton>
-            <IconActionButton
-              label="Refresh source control"
-              disabled={isRefreshing || !!scm.actionBusy}
-              onClick={handleRefresh}
-              side="bottom"
-            >
-              {isRefreshing ? (
-                <Spinner className="size-3.5" />
-              ) : (
-                <HugeiconsIcon
-                  icon={Refresh01Icon}
-                  size={14}
-                  strokeWidth={1.9}
-                  className={cn(refreshAnimating && "animate-spin")}
-                />
-              )}
-            </IconActionButton>
-            {!fixedTargetPending && scm.repo?.repoRoot && onManageRemotes ? (
-              <IconActionButton
-                label="Manage remotes"
-                onClick={onManageRemotes}
-                side="bottom"
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="更多 Git 操作"
+                title="更多 Git 操作"
+                className="size-7 cursor-pointer rounded-md text-muted-foreground hover:text-foreground"
               >
-                <HugeiconsIcon icon={Edit02Icon} size={14} strokeWidth={1.9} />
-              </IconActionButton>
-            ) : null}
-          </div>
+                <HugeiconsIcon
+                  icon={MoreHorizontalIcon}
+                  size={15}
+                  strokeWidth={2}
+                />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className={cn(COMPACT_CONTENT, "w-52")}
+            >
+              <DropdownMenuItem
+                className={COMPACT_ITEM}
+                disabled={isRefreshing || !!scm.actionBusy}
+                onSelect={handleRefresh}
+              >
+                刷新状态
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={COMPACT_ITEM}
+                disabled={!canFetch}
+                onSelect={() => void handlePull()}
+              >
+                {repoCount > 1 ? "拉取全部仓库" : "拉取"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={COMPACT_ITEM}
+                disabled={
+                  (!scm.canPush && repoCount <= 1) ||
+                  fixedTargetPending ||
+                  !!scm.actionBusy
+                }
+                onSelect={() => void handlePushPreview()}
+              >
+                {repoCount > 1 ? "推送全部仓库…" : "推送…"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {repoCount <= 1 ? (
+                <DropdownMenuItem
+                  className={COMPACT_ITEM}
+                  variant="destructive"
+                  disabled={
+                    !!scm.actionBusy || scm.unstagedEntries.length === 0
+                  }
+                  onSelect={scm.requestDiscardAll}
+                >
+                  丢弃全部未勾选的修改…
+                </DropdownMenuItem>
+              ) : null}
+              {onManageRemotes ? (
+                <DropdownMenuItem
+                  className={COMPACT_ITEM}
+                  disabled={fixedTargetPending || !scm.repo}
+                  onSelect={onManageRemotes}
+                >
+                  管理远程仓库…
+                </DropdownMenuItem>
+              ) : null}
+              {onCloneRepository ? (
+                <DropdownMenuItem
+                  className={COMPACT_ITEM}
+                  onSelect={onCloneRepository}
+                >
+                  克隆仓库…
+                </DropdownMenuItem>
+              ) : null}
+              {repositoryTarget.mode === "fixed" ? (
+                <DropdownMenuItem
+                  className={COMPACT_ITEM}
+                  onSelect={onFollowRepositoryContext}
+                >
+                  跟随当前项目
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </header>
         {syncProgress && syncProgress.items.length > 1 ? (
           <SyncProgressList
@@ -1259,18 +977,16 @@ function ScopedSourceControlPanel({
           />
         ) : null}
 
-        {panelState === "loading" ? (
-          <PanelCenter title="Loading repository" />
-        ) : null}
+        {panelState === "loading" ? <PanelCenter title="正在加载仓库" /> : null}
 
         {panelState === "no-repo" ? (
           <PanelCenter
-            title="No repository"
-            body="The active workspace is not inside a Git repository."
+            title="没有仓库"
+            body="当前目录不在 Git 仓库中。"
             action={
               onCloneRepository ? (
                 <Button size="sm" onClick={onCloneRepository}>
-                  Clone repository…
+                  克隆仓库
                 </Button>
               ) : undefined
             }
@@ -1279,11 +995,11 @@ function ScopedSourceControlPanel({
 
         {panelState === "error" ? (
           <PanelCenter
-            title="Source control error"
-            body={scm.statusError ?? "Unknown source control error"}
+            title="版本管理出错"
+            body={scm.statusError ?? "未知的版本管理错误"}
             action={
               <Button size="sm" onClick={() => void scm.refresh()}>
-                Retry
+                重试
               </Button>
             }
           />
@@ -1291,183 +1007,132 @@ function ScopedSourceControlPanel({
 
         {panelState === "ready" && scm.status ? (
           <>
-            <div className="relative shrink-0 space-y-2 border-b border-border/40 bg-gradient-to-b from-card/65 to-card/30 px-2.5 pb-2.5 pt-2.5">
-              <div
-                ref={draftSurface}
-                className={cn(
-                  "relative rounded-lg border bg-background/95 shadow-sm transition-colors",
-                  scm.commitMessage.length > 0
-                    ? "border-border/70"
-                    : "border-border/45",
-                  "focus-within:border-primary/45 focus-within:shadow-md focus-within:shadow-primary/5",
-                )}
-              >
-                <Textarea
-                  aria-label="Commit message"
-                  disabled={!!scm.actionBusy}
-                  value={scm.commitMessage}
-                  onChange={(event) => scm.setCommitMessage(event.target.value)}
-                  onKeyDown={handleCommitShortcut}
-                  placeholder="Commit message"
-                  rows={3}
-                  className={cn(
-                    "min-h-[72px] border-border resize-none rounded-lg bg-transparent px-3 pb-7 pt-2.5 text-[12.5px] leading-snug shadow-none placeholder:text-muted-foreground/65 focus-visible:ring-0 focus:border-0",
-                  )}
-                />
-                <div className="pointer-events-none absolute inset-x-3 bottom-1.5 flex items-center justify-between p-1 gap-2 text-[10px] tabular-nums text-muted-foreground/55">
-                  {scm.commitMessage.length > 0 ? (
-                    <span>Ch: {scm.commitMessage.length}</span>
-                  ) : (
-                    <span className="flex gap-2 items-center">
-                      {commitShortcut} <p>to commit</p>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full transition-colors",
-                    canCommit
-                      ? "bg-foreground/80"
-                      : stagedCount > 0
-                        ? "bg-muted-foreground/60"
-                        : "bg-muted-foreground/30",
-                  )}
-                />
-                <span className="truncate font-medium text-foreground/85">
-                  {stagedCount === 0
-                    ? "Nothing staged"
-                    : `${stagedCount} ${stagedCount === 1 ? "file" : "files"} staged`}
-                </span>
-                <span className="ml-auto shrink-0 truncate text-muted-foreground/65">
-                  {pushStatusLabel}
-                </span>
-              </div>
-
-              <div className="grid w-full grid-cols-[auto_1fr_1fr] gap-1.5">
-                <Button
-                  variant="secondary"
-                  size="icon-sm"
-                  className="size-7"
-                  aria-label="生成提交信息"
-                  disabled={!!scm.actionBusy || stagedCount === 0 || draftBusy}
-                  title={
-                    stagedCount === 0
-                      ? "先勾选要提交的变更"
-                      : draftBusy
-                        ? "正在生成提交信息"
-                        : "用设置中的模型生成提交信息"
-                  }
-                  onClick={() => void generateCommitMessage()}
-                >
-                  {draftBusy ? (
-                    <Spinner className="size-3.5" />
-                  ) : (
-                    <HugeiconsIcon
-                      icon={SparklesIcon}
-                      size={14}
-                      strokeWidth={1.75}
-                    />
-                  )}
-                </Button>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      size="xs"
-                      className="h-7 cursor-pointer text-[11.5px] font-semibold tracking-tight shadow-sm disabled:cursor-not-allowed disabled:shadow-none"
-                      disabled={!canCommit}
-                      onClick={() => void scm.commit()}
-                    >
-                      {scm.actionBusy === "commit" ||
-                      scm.actionBusy === "commit-and-push" ? (
-                        <>
-                          <Spinner className="size-3.5" />
-                          Committing…
-                        </>
-                      ) : stagedRepoCount > 1 ? (
-                        `Commit to ${stagedRepoCount} repos`
-                      ) : (
-                        "Commit"
-                      )}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className={cn(
-                      SOURCE_CONTROL_TOOLTIP_CLASS,
-                      "text-[10.5px]",
-                    )}
+            <div className="relative shrink-0 space-y-2 px-2.5 pb-2">
+              {scm.allClean && !scm.commitMessage ? null : (
+                <>
+                  <div
+                    ref={draftSurface}
+                    className="relative rounded-lg border border-border/60 bg-background transition-colors focus-within:border-primary/45"
                   >
-                    {commitHint}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      className="h-7 cursor-pointer text-[11.5px] font-medium disabled:cursor-not-allowed"
-                      disabled={
-                        (!scm.canPush && repoList.length <= 1) ||
-                        fixedTargetPending ||
-                        !!scm.actionBusy ||
-                        planLoading
+                    <Textarea
+                      ref={messageRef}
+                      aria-label="提交说明"
+                      disabled={!!scm.actionBusy}
+                      value={scm.commitMessage}
+                      onChange={(event) =>
+                        scm.setCommitMessage(event.target.value)
                       }
-                      onClick={() => {
-                        void handlePushPreview();
-                      }}
-                    >
-                      {planLoading
-                        ? "Checking…"
-                        : scm.actionBusy === "push"
-                          ? "Pushing…"
-                          : "Push"}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className={cn(
-                      SOURCE_CONTROL_TOOLTIP_CLASS,
-                      "max-w-64 text-[10.5px]",
-                    )}
-                  >
-                    {pushDisabledReason}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <div className="grid w-full gap-1.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                      onKeyDown={handleCommitShortcut}
+                      placeholder={`提交说明（${commitShortcut} 提交）`}
+                      rows={2}
+                      className="max-h-40 min-h-[60px] resize-none rounded-lg border-0 bg-transparent py-2 pr-9 pl-3 text-[12.5px] leading-snug shadow-none placeholder:text-muted-foreground/65 focus-visible:ring-0"
+                    />
                     <Button
-                      size="xs"
-                      variant="secondary"
-                      className="h-7 cursor-pointer text-[11.5px] font-medium disabled:cursor-not-allowed"
-                      disabled={!canCommit}
-                      onClick={() => void scm.commitAndPush()}
+                      variant="ghost"
+                      size="icon-sm"
+                      className="absolute right-1 bottom-1 size-7 cursor-pointer rounded-md text-muted-foreground hover:text-foreground"
+                      aria-label="生成提交信息"
+                      disabled={
+                        !!scm.actionBusy || stagedCount === 0 || draftBusy
+                      }
+                      title={
+                        stagedCount === 0
+                          ? "先勾选要提交的变更"
+                          : draftBusy
+                            ? "正在生成提交信息"
+                            : "用设置中的模型生成提交信息"
+                      }
+                      onClick={() => void generateCommitMessage()}
                     >
-                      {scm.actionBusy === "commit-and-push" ? (
-                        <>
-                          <Spinner className="size-3.5" />
-                          Committing…
-                        </>
+                      {draftBusy ? (
+                        <Spinner className="size-3.5" />
                       ) : (
-                        "Pull & Commit & Push"
+                        <HugeiconsIcon
+                          icon={SparklesIcon}
+                          size={14}
+                          strokeWidth={1.75}
+                        />
                       )}
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className={cn(
-                      SOURCE_CONTROL_TOOLTIP_CLASS,
-                      "text-[10.5px]",
-                    )}
-                  >
-                    {commitAndPushHint}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
+                  </div>
+                  <div className="flex gap-px">
+                    <Button
+                      size="xs"
+                      className="h-7 min-w-0 flex-1 cursor-pointer rounded-l-lg rounded-r-none text-[11.5px] font-semibold"
+                      disabled={stagedCount === 0 || !!scm.actionBusy}
+                      title={
+                        stagedCount > 0 && !scm.commitMessage.trim()
+                          ? "填写提交说明后提交"
+                          : undefined
+                      }
+                      onClick={() => submitCommit(false)}
+                    >
+                      {committing ? <Spinner className="size-3.5" /> : null}
+                      <span className="truncate">{commitLabel}</span>
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="xs"
+                          aria-label="更多提交方式"
+                          className="h-7 w-7 cursor-pointer rounded-l-none rounded-r-lg px-0"
+                          disabled={stagedCount === 0 || !!scm.actionBusy}
+                        >
+                          <HugeiconsIcon
+                            icon={ChevronDownIcon}
+                            size={12}
+                            strokeWidth={2}
+                          />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="end"
+                        className={cn(COMPACT_CONTENT, "w-60")}
+                        onCloseAutoFocus={(event) => {
+                          if (scm.commitMessage.trim()) return;
+                          event.preventDefault();
+                          messageRef.current?.focus();
+                        }}
+                      >
+                        <DropdownMenuItem
+                          className={COMPACT_ITEM}
+                          onSelect={() => submitCommit(false)}
+                        >
+                          仅提交
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className={cn(
+                            COMPACT_ITEM,
+                            "h-auto flex-col items-start gap-0.5 py-1.5",
+                          )}
+                          onSelect={() => submitCommit(true)}
+                        >
+                          <span>提交并推送</span>
+                          <span className="text-[10px] leading-snug text-muted-foreground">
+                            先拉取远程提交，推送前可确认内容
+                          </span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </>
+              )}
+
+              <RemoteStatusRow
+                status={scm.status}
+                emphasized={scm.allClean}
+                running={
+                  pullBusy ||
+                  scm.actionBusy === "push" ||
+                  scm.actionBusy === "push-preview"
+                }
+                disabled={
+                  !!scm.actionBusy ||
+                  !!sourceControl.busyAction ||
+                  fixedTargetPending
+                }
+                onStep={(step) => void remoteStep[step]()}
+              />
 
               <CommitFeedback
                 feedback={footerFeedback}
@@ -1477,13 +1142,16 @@ function ScopedSourceControlPanel({
             </div>
 
             {scm.allClean ? (
-              <CleanTreeHint repoLabel={repoLabel} />
+              <CleanTreeHint
+                repoLabel={repoLabel}
+                onOpenHistory={onOpenHistory ? openHistory : undefined}
+              />
             ) : (
               <div
                 ref={containerRef}
                 tabIndex={0}
                 role="listbox"
-                aria-label="Changed files"
+                aria-label="改动的文件"
                 aria-activedescendant={
                   focusedRowKey
                     ? `${rowIdPrefix}-${encodeURIComponent(focusedRowKey)}`
@@ -1537,6 +1205,7 @@ function ScopedSourceControlPanel({
                             onToggleStageFolder={scm.toggleStageFolder}
                             onDiscardFile={scm.requestDiscardFile}
                             onOpenFile={onOpenFile}
+                            onAttachToAgent={onAttachToAgent}
                             onToggleGroup={toggleCollapsedGroup}
                           />
                         </div>
@@ -1572,12 +1241,12 @@ function ScopedSourceControlPanel({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+            <AlertDialogTitle>丢弃修改？</AlertDialogTitle>
             <AlertDialogDescription>
               {scm.pendingDiscard?.scope === "all"
-                ? `This will discard ${scm.pendingDiscard.label} and cannot be undone.`
+                ? `将丢弃 ${scm.pendingDiscard.label}，无法撤销。`
                 : scm.pendingDiscard
-                  ? `Discard changes in "${scm.pendingDiscard.label}"? This cannot be undone.`
+                  ? `将丢弃“${scm.pendingDiscard.label}”的修改，无法撤销。`
                   : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1594,7 +1263,7 @@ function ScopedSourceControlPanel({
               disabled={!!scm.actionBusy}
               onClick={() => scm.cancelPendingDiscard()}
             >
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={!!scm.actionBusy}
@@ -1603,7 +1272,7 @@ function ScopedSourceControlPanel({
                 void scm.confirmPendingDiscard();
               }}
             >
-              Discard
+              丢弃
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1617,10 +1286,9 @@ function ScopedSourceControlPanel({
       >
         <AlertDialogContent className={gitDialogLayout.content}>
           <AlertDialogHeader className="shrink-0">
-            <AlertDialogTitle>Pre-commit checks found issues</AlertDialogTitle>
+            <AlertDialogTitle>提交前检查发现问题</AlertDialogTitle>
             <AlertDialogDescription>
-              The repository's pre-commit checks reported the following. Do you
-              still want to commit?
+              提交前检查报告了以下问题，仍然提交吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul
@@ -1643,7 +1311,7 @@ function ScopedSourceControlPanel({
               disabled={!!scm.actionBusy}
               onClick={() => scm.cancelPreCommitWarnings()}
             >
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={!!scm.actionBusy}
@@ -1652,7 +1320,7 @@ function ScopedSourceControlPanel({
                 void scm.confirmPreCommitWarnings();
               }}
             >
-              Commit anyway
+              仍然提交
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1666,15 +1334,14 @@ function ScopedSourceControlPanel({
       >
         <AlertDialogContent className={gitDialogLayout.content}>
           <AlertDialogHeader className="shrink-0">
-            <AlertDialogTitle>Reword commit</AlertDialogTitle>
+            <AlertDialogTitle>修改提交说明</AlertDialogTitle>
             <AlertDialogDescription>
-              Rewrite the message of the last commit without touching its
-              contents.
+              只改最近一次提交的说明，不改动内容。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className={cn(gitDialogLayout.body, "space-y-3")}>
             <Input
-              aria-label="New commit message"
+              aria-label="新的提交说明"
               disabled={!!scm.actionBusy}
               value={scm.rewordMessage}
               onChange={(event) => scm.setRewordMessage(event.target.value)}
@@ -1690,7 +1357,7 @@ function ScopedSourceControlPanel({
                   void scm.confirmReword();
                 }
               }}
-              placeholder="New commit message"
+              placeholder="新的提交说明"
               autoFocus
               className="rounded-xl"
             />
@@ -1708,7 +1375,7 @@ function ScopedSourceControlPanel({
               disabled={!!scm.actionBusy}
               onClick={() => scm.cancelReword()}
             >
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={
@@ -1719,7 +1386,7 @@ function ScopedSourceControlPanel({
                 void scm.confirmReword();
               }}
             >
-              Reword
+              修改说明
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1750,22 +1417,35 @@ function PanelCenter({
   );
 }
 
-function CleanTreeHint({ repoLabel }: { repoLabel: string }) {
+function CleanTreeHint({
+  repoLabel,
+  onOpenHistory,
+}: {
+  repoLabel: string;
+  onOpenHistory?: () => void;
+}) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center">
-      <div className="flex size-8 items-center justify-center rounded-full border border-border/55 text-muted-foreground">
-        <HugeiconsIcon
-          icon={CheckmarkCircle01Icon}
-          size={16}
-          strokeWidth={1.6}
-        />
+    <div className="terax-surface-in flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center">
+      <HugeiconsIcon
+        icon={CheckmarkCircle01Icon}
+        size={22}
+        strokeWidth={1.4}
+        className="text-muted-foreground"
+      />
+      <div className="text-[12px] font-medium text-foreground">没有改动</div>
+      <div className="max-w-full truncate text-[11px] text-muted-foreground">
+        {repoLabel}
       </div>
-      <div className="text-[12px] font-medium text-foreground">
-        Working tree clean
-      </div>
-      <div className="text-[10.5px] leading-snug text-muted-foreground">
-        on <span className="font-mono text-foreground/80">{repoLabel}</span>
-      </div>
+      {onOpenHistory ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="mt-1 cursor-pointer text-[11px] text-muted-foreground"
+          onClick={onOpenHistory}
+        >
+          查看提交历史
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -1785,14 +1465,13 @@ type RowRendererProps = {
   onToggleStageFolder: (repoRoot: string, path: string) => Promise<void>;
   onDiscardFile: (entry: SourceControlFileEntry) => void;
   onOpenFile?: (absolutePath: string) => void;
+  onAttachToAgent?: (absolutePath: string) => void;
   onToggleGroup: (key: string) => void;
 };
 
 const RowRenderer = memo(function RowRenderer(props: RowRendererProps) {
   const { row } = props;
   switch (row.kind) {
-    case "banner-diverged":
-      return <DivergedBanner />;
     case "list-header":
       return <ListHeader {...props} row={row} />;
     case "repo-header":
@@ -1804,31 +1483,14 @@ const RowRenderer = memo(function RowRenderer(props: RowRendererProps) {
           onToggle={props.onToggleGroup}
           busy={props.actionBusy !== null}
           onToggleStage={props.onToggleStageFolder}
+          repoRoot={props.repoRoot}
+          onAttachToAgent={props.onAttachToAgent}
         />
       );
     case "entry":
       return <EntryRow {...props} row={row} />;
   }
 });
-
-function DivergedBanner() {
-  return (
-    <div className="mx-2 mt-1 flex h-7 items-center gap-1.5 rounded-md border border-border/60 bg-foreground/[0.04] px-2 text-[10.5px] leading-none text-muted-foreground">
-      <HugeiconsIcon
-        icon={Alert02Icon}
-        size={11}
-        strokeWidth={1.9}
-        className="shrink-0"
-      />
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-foreground/85">
-          Diverged from upstream
-        </span>
-        <span className="ml-1 opacity-75">— resolve in terminal</span>
-      </span>
-    </div>
-  );
-}
 
 function RepoHeader({
   row,
@@ -1871,15 +1533,20 @@ function FolderHeader({
   onToggle,
   busy,
   onToggleStage,
+  repoRoot,
+  onAttachToAgent,
 }: {
   row: Extract<RowDescriptor, { kind: "folder-header" }>;
   onToggle: (key: string) => void;
   busy: boolean;
   onToggleStage: (repoRoot: string, path: string) => Promise<void>;
+  repoRoot: string | null;
+  onAttachToAgent?: (absolutePath: string) => void;
 }) {
+  const root = row.repoRoot || repoRoot;
   return (
     <div
-      className="flex h-6 w-full items-center gap-2 pr-3 hover:bg-foreground/[0.03]"
+      className="group flex h-6 w-full items-center gap-2 pr-3 hover:bg-foreground/[0.03]"
       style={{ paddingLeft: 12 + row.depth * 16 }}
     >
       <button
@@ -1908,8 +1575,17 @@ function FolderHeader({
           {row.count}
         </span>
       </button>
+      {root && onAttachToAgent ? (
+        <RowAction
+          label="添加到 agent"
+          icon={SentIcon}
+          onClick={() =>
+            onAttachToAgent(joinPath(root.replace(/\\/g, "/"), row.path))
+          }
+        />
+      ) : null}
       <Checkbox
-        aria-label={`${row.checkState === "checked" ? "取消暂存" : "暂存"}文件夹 ${row.path}`}
+        aria-label={`${row.checkState === "checked" ? "取消勾选" : "勾选"}文件夹 ${row.path}`}
         checked={checkboxValue(row.checkState)}
         disabled={busy}
         onCheckedChange={() => void onToggleStage(row.repoRoot, row.path)}
@@ -1929,16 +1605,16 @@ function ListHeader({
 }) {
   return (
     <div className="flex h-7 items-center gap-2 px-3">
-      <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/85">
-        Changes
+      <span className="text-[11px] font-medium text-muted-foreground">
+        改动
       </span>
       <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-border/60 px-1 text-[9.5px] font-semibold tabular-nums text-muted-foreground">
         {row.count}
       </span>
       <div className="ml-auto flex shrink-0 cursor-pointer select-none items-center gap-1.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground">
-        <span>All</span>
+        <span>全选</span>
         <Checkbox
-          aria-label="Stage all changes"
+          aria-label="勾选全部改动"
           checked={checkboxValue(headerCheckState)}
           disabled={actionBusy !== null}
           onCheckedChange={() => void onToggleAll()}
@@ -1961,6 +1637,7 @@ const EntryRow = memo(function EntryRow({
   onToggleStageFile,
   onDiscardFile,
   onOpenFile,
+  onAttachToAgent,
 }: RowRendererProps & {
   row: Extract<RowDescriptor, { kind: "entry" }>;
 }) {
@@ -1978,7 +1655,8 @@ const EntryRow = memo(function EntryRow({
     ? joinPath(root.replace(/\\/g, "/"), entry.path.replace(/\\/g, "/"))
     : null;
   const isDeleted = entry.statusCode === "D";
-  const revealLabel = "Reveal in File Manager";
+  const canDiscard = entry.unstaged && entry.statusCode !== "!";
+  const revealLabel = "在资源管理器中显示";
 
   return (
     <ContextMenu>
@@ -1990,10 +1668,10 @@ const EntryRow = memo(function EntryRow({
           data-selected={isSelected || undefined}
           role="option"
           aria-selected={isSelected}
-          style={{ paddingLeft: 12 + row.depth * 16 }}
+          style={{ paddingLeft: 8 + row.depth * 16 }}
           onMouseDown={() => onFocusRow(row.key)}
           className={cn(
-            "group relative flex h-[30px] items-center gap-2 rounded-md pr-2 transition-all duration-100",
+            "group relative mx-1 flex h-7 items-center gap-1.5 rounded-md pr-[5px] transition-colors",
             focused
               ? "bg-accent/60"
               : isSelected
@@ -2001,23 +1679,14 @@ const EntryRow = memo(function EntryRow({
                 : "hover:bg-accent/30",
           )}
         >
-          <span
-            className={cn(
-              "pointer-events-none absolute inset-y-1 left-0 w-[2px] rounded-full transition-opacity",
-              statusAccent(entry.statusCode),
-              isSelected || focused
-                ? "opacity-100"
-                : "opacity-55 group-hover:opacity-95",
-            )}
-            aria-hidden
-          />
           <button
             type="button"
             onClick={() => {
               onFocusRow(row.key);
               void onSelectFile(entry);
             }}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+            title={`${entry.path}\n${STATUS_NAMES[entry.statusCode] ?? entry.statusLabel}`}
+            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
           >
             {iconUrl ? (
               <img src={iconUrl} alt="" className="size-4 shrink-0" />
@@ -2027,10 +1696,8 @@ const EntryRow = memo(function EntryRow({
             <div className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-none">
               <span
                 className={cn(
-                  "min-w-0 flex-1 truncate text-[12px] leading-tight",
-                  isSelected || focused
-                    ? "font-semibold text-foreground"
-                    : "font-medium text-foreground/95",
+                  "min-w-0 flex-1 truncate text-[12.5px] leading-tight",
+                  isDeleted && "line-through opacity-70",
                 )}
               >
                 {fileName}
@@ -2038,12 +1705,35 @@ const EntryRow = memo(function EntryRow({
             </div>
           </button>
 
+          {absolutePath && !isDeleted && onAttachToAgent ? (
+            <RowAction
+              label="添加到 agent"
+              icon={SentIcon}
+              onClick={() => onAttachToAgent(absolutePath)}
+            />
+          ) : null}
+          {canDiscard ? (
+            <RowAction
+              label="丢弃修改"
+              icon={Undo02Icon}
+              disabled={disabled}
+              onClick={() => onDiscardFile(entry)}
+            />
+          ) : null}
+          <span
+            className={cn(
+              "w-3 shrink-0 text-center font-mono text-[11px] font-semibold",
+              statusColor(entry.statusCode),
+            )}
+          >
+            {entry.statusCode}
+          </span>
           <span className="flex size-5 shrink-0 items-center justify-center">
             {isStageBusy ? (
               <Spinner className="size-3" />
             ) : (
               <Checkbox
-                aria-label={`Stage ${entry.path}`}
+                aria-label={`勾选 ${entry.path}`}
                 checked={checkboxValue(entry.checkState)}
                 disabled={disabled}
                 onCheckedChange={() => void onToggleStageFile(entry)}
@@ -2063,18 +1753,27 @@ const EntryRow = memo(function EntryRow({
             void onSelectFile(entry);
           }}
         >
-          Open Diff
+          查看差异
         </ContextMenuItem>
         {!isDeleted && onOpenFile && absolutePath ? (
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => onOpenFile(absolutePath)}
           >
-            Open File
+            打开文件
           </ContextMenuItem>
         ) : null}
 
-        {entry.unstaged ? (
+        {!isDeleted && onAttachToAgent && absolutePath ? (
+          <ContextMenuItem
+            className={COMPACT_ITEM}
+            onSelect={() => onAttachToAgent(absolutePath)}
+          >
+            添加到 agent
+          </ContextMenuItem>
+        ) : null}
+
+        {canDiscard ? (
           <>
             <ContextMenuSeparator />
 
@@ -2084,7 +1783,7 @@ const EntryRow = memo(function EntryRow({
               disabled={disabled}
               onSelect={() => onDiscardFile(entry)}
             >
-              Discard Changes
+              丢弃修改
             </ContextMenuItem>
           </>
         ) : null}
@@ -2096,14 +1795,14 @@ const EntryRow = memo(function EntryRow({
           className={COMPACT_ITEM}
           onSelect={() => void copyToClipboard(entry.path.replace(/\\/g, "/"))}
         >
-          Copy Relative Path
+          复制相对路径
         </ContextMenuItem>
         {absolutePath ? (
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => void copyToClipboard(absolutePath)}
           >
-            Copy Absolute Path
+            复制完整路径
           </ContextMenuItem>
         ) : null}
 
@@ -2124,6 +1823,31 @@ const EntryRow = memo(function EntryRow({
   );
 });
 
+function RowAction({
+  label,
+  icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: typeof SentIcon;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="-mx-0.5 hidden size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground group-focus-within:flex group-hover:flex hover:bg-foreground/10 hover:text-foreground disabled:cursor-default disabled:opacity-50"
+    >
+      <HugeiconsIcon icon={icon} size={12} strokeWidth={1.9} />
+    </button>
+  );
+}
+
 function IconActionButton({
   label,
   disabled,
@@ -2143,7 +1867,7 @@ function IconActionButton({
         <Button
           size="icon-sm"
           variant="ghost"
-          className="size-6 p-3 cursor-pointer rounded-md text-muted-foreground hover:text-foreground disabled:cursor-not-allowed"
+          className="size-7 cursor-pointer rounded-md text-muted-foreground hover:text-foreground disabled:cursor-not-allowed"
           aria-label={label}
           disabled={disabled}
           onClick={onClick}
@@ -2201,7 +1925,7 @@ function CommitFeedback({
   return (
     <div
       className={cn(
-        "pointer-events-none absolute inset-x-3 top-[calc(100%-0.25rem)] z-20 flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug shadow-lg shadow-black/15 backdrop-blur motion-safe:transition-[opacity,translate] motion-safe:duration-200",
+        "pointer-events-none absolute inset-x-3 top-[calc(100%-0.25rem)] z-20 flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug shadow-lg shadow-black/15 backdrop-blur transition-[opacity,translate] duration-200",
         isVisible ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0",
         isError
           ? "border-destructive/30 bg-card/95 text-destructive"
@@ -2213,7 +1937,7 @@ function CommitFeedback({
           "size-1.5 shrink-0 rounded-full",
           isError
             ? "bg-destructive"
-            : "bg-emerald-500 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-200",
+            : "bg-emerald-500 animate-in zoom-in-50 duration-200",
         )}
       />
       <span
@@ -2248,7 +1972,7 @@ function CommitFeedback({
           onClick={onReword}
           className="pointer-events-auto ml-auto shrink-0 cursor-pointer rounded-md border border-border/60 px-1.5 py-0.5 text-[10px] font-semibold text-foreground/80 transition-colors hover:bg-foreground/10 hover:text-foreground"
         >
-          Reword
+          修改说明
         </button>
       ) : null}
     </div>

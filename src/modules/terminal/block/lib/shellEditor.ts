@@ -422,7 +422,7 @@ export function createShellEditor(opts: ShellEditorOptions): ShellEditorHandle {
       completionNav,
       ...(opts.suggest ? inlineSuggestion(opts.suggest) : []),
       ...(opts.historyList ? historyPopover(opts.historyList) : []),
-      placeholder(opts.placeholderText ?? "Run a command"),
+      placeholder(opts.placeholderText ?? "输入命令"),
       ...(opts.onChange
         ? [
             EditorView.updateListener.of((u) => {

@@ -76,9 +76,9 @@ export function UpdaterDialog({
             {status.kind === "error"
               ? "更新未完成"
               : ready
-                ? "Installing update"
+                ? "正在安装更新"
                 : downloading
-                  ? "Downloading update…"
+                  ? "正在下载更新"
                   : `awei-work v${update?.version} is available`}
           </DialogTitle>
           <DialogDescription>
@@ -92,7 +92,7 @@ export function UpdaterDialog({
                     : formatBytes(status.downloaded)
                   : manual
                     ? "新版本已发布。打开下载页面安装后，重新启动 awei-work。"
-                    : update?.body || "A new version is ready to install."}
+                    : update?.body || "新版本可以安装。"}
           </DialogDescription>
         </DialogHeader>
 
@@ -123,7 +123,7 @@ export function UpdaterDialog({
           {status.kind === "available" && (
             <>
               <Button variant="ghost" size="sm" onClick={dismiss}>
-                Later
+                稍后
               </Button>
               <Button size="sm" onClick={() => void install()}>
                 {manual ? "打开下载页面" : "安装并重启"}

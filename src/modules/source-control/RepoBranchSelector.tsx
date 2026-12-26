@@ -5,11 +5,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { type GitBranchEntry, type GitRepoHead, native } from "@/lib/native";
@@ -19,7 +17,6 @@ import {
   CloudDownloadIcon,
   Delete02Icon,
   FolderGitTwoIcon,
-  FolderOpenIcon,
   GitBranchIcon,
   GitCommitIcon,
   GitBranchPlusIcon,
@@ -33,7 +30,10 @@ import { errorToast } from "@/lib/errorToast";
 import { toast } from "sonner";
 import { BranchActionsMenu } from "./BranchActionsMenu";
 import { BranchConfirmDialog } from "./BranchConfirmDialog";
-import { type BranchTargetAction, BranchTargetDialog } from "./BranchTargetDialog";
+import {
+  type BranchTargetAction,
+  BranchTargetDialog,
+} from "./BranchTargetDialog";
 import { useRepositoryOperation } from "@/modules/source-control/useRepositoryOperation";
 import {
   LOCAL_WORKSPACE,
@@ -112,13 +112,7 @@ function currentBranchOf(branches: GitBranchEntry[]): string | null {
   return branches.find((b) => b.isHead)?.name ?? null;
 }
 
-/**
- * Repo picker with a hover flyout: hovering a repo opens its branch list to
- * the right. The flyout renders inline (radix sub content is not portaled),
- * so the outer content must not clip it: fixed height + overflow-visible
- * there, and the repo list scrolls in its own inner container instead.
- * Branches are only fetched when a repo's flyout opens.
- */
+/** Branch menu for the active repo, with the repo list on top when there are several. */
 export function RepoBranchSelector(props: Props) {
   const workspace = LOCAL_WORKSPACE;
   const key = JSON.stringify([
@@ -201,10 +195,7 @@ function ScopedRepoBranchSelector({
             ...current,
             [repoRoot]: String(error),
           }));
-          errorToast(
-            `Could not list branches for ${shortName(repoRoot)}`,
-            error,
-          );
+          errorToast(`加载 ${shortName(repoRoot)} 的分支失败`, error);
         }
       } finally {
         if (currentRequest()) {
@@ -252,11 +243,11 @@ function ScopedRepoBranchSelector({
           onCheckedOut?.(repoRoot);
           toast.success(
             kind === "remote"
-              ? `Checked out ${label ?? branchName} as ${localName} in ${shortName(repoRoot)}`
-              : `Switched to ${label ?? branchName} in ${shortName(repoRoot)}`,
+              ? `已在 ${shortName(repoRoot)} 检出 ${label ?? branchName}，本地分支为 ${localName}`
+              : `${shortName(repoRoot)} 已切换到 ${label ?? branchName}`,
           );
         },
-        `Checkout failed in ${shortName(repoRoot)}`,
+        `${shortName(repoRoot)} 切换分支失败`,
       );
     },
     [run, onChangeRepo, onCheckedOut, loadBranches],
@@ -308,12 +299,12 @@ function ScopedRepoBranchSelector({
           await native.gitPullFfOnly(repoRoot, workspace);
         },
         () => {
-          toast.success(`Pulled latest for ${shortName(repoRoot)}`);
+          toast.success(`${shortName(repoRoot)} 已拉取最新提交`);
           refreshRepo(repoRoot);
         },
-        `Pull failed in ${shortName(repoRoot)}`,
+        `${shortName(repoRoot)} 拉取失败`,
         (error) => {
-          errorToast("Pull failed", error);
+          errorToast("拉取失败", error);
           refreshRepo(repoRoot);
         },
       );
@@ -341,19 +332,17 @@ function ScopedRepoBranchSelector({
         },
         (result) => {
           if (result.conflicts)
-            toast.warning(`Merge of ${target} has conflicts`, {
-              description:
-                "Resolve them in the terminal, then commit the merge.",
+            toast.warning(`合并 ${target} 有冲突`, {
+              description: "请在终端解决冲突后提交合并。",
             });
-          else if (result.upToDate)
-            toast.info(`Already up to date with ${target}`);
+          else if (result.upToDate) toast.info(`已包含 ${target} 的全部提交`);
           else if (result.merged)
-            toast.success(`Merged ${target} in ${shortName(repoRoot)}`);
+            toast.success(`已把 ${target} 合并到 ${shortName(repoRoot)}`);
           refreshRepo(repoRoot);
         },
-        `Merge failed in ${shortName(repoRoot)}`,
+        `${shortName(repoRoot)} 合并失败`,
         (error) => {
-          errorToast("Merge failed", error);
+          errorToast("合并失败", error);
           refreshRepo(repoRoot);
         },
       );
@@ -376,17 +365,16 @@ function ScopedRepoBranchSelector({
         },
         (result) => {
           if (result.ok)
-            toast.success(`Rebased onto ${target} in ${shortName(repoRoot)}`);
+            toast.success(`${shortName(repoRoot)} 已变基到 ${target}`);
           else if (result.conflict)
-            toast.warning(`Rebase onto ${target} hit conflicts`, {
-              description:
-                "Resolve them in the terminal, then continue or abort.",
+            toast.warning(`变基到 ${target} 有冲突`, {
+              description: "请在终端解决冲突后继续或中止。",
             });
           refreshRepo(repoRoot);
         },
-        `Rebase failed in ${shortName(repoRoot)}`,
+        `${shortName(repoRoot)} 变基失败`,
         (error) => {
-          errorToast("Rebase failed", error);
+          errorToast("变基失败", error);
           refreshRepo(repoRoot);
         },
       );
@@ -486,14 +474,16 @@ function ScopedRepoBranchSelector({
   }, []);
 
   const selectRepository = (repoRoot: string) => {
-    setOpen(false);
     setPendingRemote(null);
     onChangeRepo(repoRoot);
+    void loadBranches(repoRoot);
   };
 
   if (repos.length === 0) return null;
 
-  const activeName = activeRepo ? shortName(activeRepo) : null;
+  const menuRepo =
+    repos.find((repo) => repo.repoRoot === activeRepo) ?? repos[0];
+  const activeName = repos.length > 1 ? shortName(menuRepo.repoRoot) : null;
   const confirmState =
     dialog?.kind === "merge-confirm" ||
     dialog?.kind === "rebase-confirm" ||
@@ -507,6 +497,7 @@ function ScopedRepoBranchSelector({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
+          if (next && menuRepo) void loadBranches(menuRepo.repoRoot, true);
           if (!next) setPendingRemote(null);
         }}
       >
@@ -514,23 +505,26 @@ function ScopedRepoBranchSelector({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 min-w-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-            title="切换仓库或分支"
+            className="h-7 min-w-0 shrink cursor-pointer justify-start gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground"
+            title={`${menuRepo.repoRoot}\n${activeBranch ?? menuRepo.branch}`}
           >
             <HugeiconsIcon
-              icon={FolderGitTwoIcon}
+              icon={GitBranchIcon}
               size={14}
               strokeWidth={1.75}
+              className="shrink-0"
             />
-            <span className="max-w-28 truncate">{activeName ?? "无仓库"}</span>
-            {activeBranch ? (
+            {activeName ? (
               <>
-                <span className="shrink-0 text-muted-foreground/40">/</span>
-                <span className="max-w-24 truncate text-foreground/80">
-                  {activeBranch}
+                <span className="min-w-0 max-w-[45%] truncate">
+                  {activeName}
                 </span>
+                <span className="shrink-0 text-muted-foreground/40">/</span>
               </>
             ) : null}
+            <span className="min-w-0 truncate font-medium text-foreground">
+              {activeBranch ?? menuRepo.branch}
+            </span>
             <HugeiconsIcon
               icon={ArrowDown01Icon}
               size={10}
@@ -543,147 +537,110 @@ function ScopedRepoBranchSelector({
           align="start"
           side="bottom"
           sideOffset={4}
-          className="flex h-80 w-72 flex-col overflow-visible rounded-xl border border-border/40 bg-popover/90 p-1 shadow-lg backdrop-blur-md"
-          style={{ maxHeight: "none" }}
+          className="flex max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-76 flex-col overflow-hidden rounded-xl p-1"
         >
-          <DropdownMenuLabel className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-muted-foreground">
-            <HugeiconsIcon
-              icon={FolderGitTwoIcon}
-              size={12}
-              strokeWidth={1.75}
-            />
-            <span className="flex-1">仓库 ({repos.length})</span>
-            {onRescan && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="size-5 rounded"
-                title="重新扫描"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRescan();
-                }}
-              >
-                <HugeiconsIcon icon={Refresh01Icon} size={11} strokeWidth={2} />
-              </Button>
-            )}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {repos.map((repo) => {
-              const isActive = repo.repoRoot === activeRepo;
-              const count = changedCount?.(repo.repoRoot);
-              const repoBranches = branches[repo.repoRoot] ?? [];
-              return (
-                <DropdownMenuSub key={repo.repoRoot}>
-                  <DropdownMenuSubTrigger
-                    onPointerEnter={() => void loadBranches(repo.repoRoot)}
-                    onFocus={() => void loadBranches(repo.repoRoot)}
-                    onClick={(event) => {
-                      // The built-in chevron and its gutter still open the flyout.
-                      if (event.target === event.currentTarget) return;
-                      event.preventDefault();
-                      selectRepository(repo.repoRoot);
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        event.target !== event.currentTarget ||
-                        (event.key !== "Enter" && event.key !== " ")
-                      ) return;
+          {repos.length > 1 ? (
+            <>
+              <DropdownMenuLabel className="flex items-center gap-2 px-2.5 py-1 text-[11px] font-normal text-muted-foreground">
+                <span className="flex-1">{repos.length} 个仓库</span>
+                {onRescan ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-6 cursor-pointer rounded-md"
+                    title="重新扫描仓库"
+                    onClick={onRescan}
+                  >
+                    <HugeiconsIcon
+                      icon={Refresh01Icon}
+                      size={12}
+                      strokeWidth={2}
+                    />
+                  </Button>
+                ) : null}
+              </DropdownMenuLabel>
+              <div className="max-h-36 shrink-0 overflow-y-auto">
+                {repos.map((repo) => (
+                  <DropdownMenuItem
+                    key={repo.repoRoot}
+                    onSelect={(event) => {
                       event.preventDefault();
                       selectRepository(repo.repoRoot);
                     }}
                     className={cn(
-                      "flex cursor-pointer items-center gap-0 rounded-lg py-0 pl-0 pr-2.5",
-                      isActive && "bg-accent text-accent-foreground",
+                      "flex h-7 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-0 text-xs",
+                      repo === menuRepo && "bg-accent/60",
                     )}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-2.5 pr-2">
-                      <HugeiconsIcon
-                        icon={FolderGitTwoIcon}
-                        size={13}
-                        strokeWidth={1.75}
-                        className="shrink-0 text-muted-foreground"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs">
-                          {shortName(repo.repoRoot)}
-                        </div>
-                        <div className="truncate text-[10px] text-muted-foreground">
-                          {repo.branch}
-                        </div>
-                      </div>
-                      {count !== undefined && count > 0 && (
-                        <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                          {count}
-                        </span>
-                      )}
-                      <GraphButton
-                        label={`查看 ${shortName(repo.repoRoot)} 的 Commit Graph`}
-                        onClick={() => {
-                          setOpen(false);
-                          onOpenGraph({ repoRoot: repo.repoRoot });
-                        }}
-                      />
-                      {isActive && (
-                        <HugeiconsIcon
-                          icon={Tick02Icon}
-                          size={13}
-                          strokeWidth={2.25}
-                          className="shrink-0 text-primary"
-                        />
-                      )}
-                    </div>
-                  </DropdownMenuSubTrigger>
-                  <BranchFlyout
-                    repoRoot={repo.repoRoot}
-                    onOpenGraph={(branch) => {
-                      setOpen(false);
-                      onOpenGraph({ repoRoot: repo.repoRoot, branch });
-                    }}
-                    branches={repoBranches}
-                    loading={loading.has(repo.repoRoot)}
-                    error={branchErrors[repo.repoRoot]}
-                    onRetry={() => void loadBranches(repo.repoRoot)}
-                    checkingOut={checkingOut}
-                    busyOp={busyOp}
-                    pendingRemote={
-                      pendingRemote?.repoRoot === repo.repoRoot
-                        ? pendingRemote
-                        : null
-                    }
-                    onPull={() => handlePull(repo.repoRoot)}
-                    onChooseTarget={(action) =>
-                      chooseBranchTarget(repo.repoRoot, action)
-                    }
-                    onDiff={() => handleDiff(repo.repoRoot)}
-                    onNewBranch={() => handleNewBranch(repo.repoRoot)}
-                    onWorktrees={() => handleWorktrees(repo.repoRoot)}
-                    onSelectLocal={(name) =>
-                      void checkout(repo.repoRoot, name, "local")
-                    }
-                    onRemoteSelect={(branch) =>
-                      setPendingRemote({
-                        repoRoot: repo.repoRoot,
-                        remote: branch.name,
-                        local: defaultLocalNameForRemote(branch.name),
-                        hasLocal: branch.hasLocal,
-                      })
-                    }
-                    onRemoteCheckout={() => void handleRemoteCheckout()}
-                    onCancelRemote={() => setPendingRemote(null)}
-                    onRemoteLocalChange={(value) =>
-                      setPendingRemote((current) =>
-                        current ? { ...current, local: value } : current,
-                      )
-                    }
-                    onRename={(branch) => handleRename(repo.repoRoot, branch)}
-                    onDelete={(branch) => handleDelete(repo.repoRoot, branch)}
-                  />
-                </DropdownMenuSub>
-              );
-            })}
-          </div>
+                    <HugeiconsIcon
+                      icon={FolderGitTwoIcon}
+                      size={13}
+                      strokeWidth={1.75}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {shortName(repo.repoRoot)}
+                    </span>
+                    {changedCount && changedCount(repo.repoRoot) > 0 ? (
+                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                        {changedCount(repo.repoRoot)} 处改动
+                      </span>
+                    ) : null}
+                    <span className="max-w-24 shrink-0 truncate text-[10.5px] text-muted-foreground">
+                      {repo.branch}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </div>
+              <DropdownMenuSeparator className="my-1" />
+            </>
+          ) : null}
+          <BranchList
+            key={menuRepo.repoRoot}
+            repoRoot={menuRepo.repoRoot}
+            onOpenGraph={(branch) => {
+              setOpen(false);
+              onOpenGraph({ repoRoot: menuRepo.repoRoot, branch });
+            }}
+            branches={branches[menuRepo.repoRoot] ?? []}
+            loading={loading.has(menuRepo.repoRoot)}
+            error={branchErrors[menuRepo.repoRoot]}
+            onRetry={() => void loadBranches(menuRepo.repoRoot)}
+            checkingOut={checkingOut}
+            busyOp={busyOp}
+            pendingRemote={
+              pendingRemote?.repoRoot === menuRepo.repoRoot
+                ? pendingRemote
+                : null
+            }
+            onPull={() => handlePull(menuRepo.repoRoot)}
+            onChooseTarget={(action) =>
+              chooseBranchTarget(menuRepo.repoRoot, action)
+            }
+            onDiff={() => handleDiff(menuRepo.repoRoot)}
+            onNewBranch={() => handleNewBranch(menuRepo.repoRoot)}
+            onWorktrees={() => handleWorktrees(menuRepo.repoRoot)}
+            onSelectLocal={(name) =>
+              void checkout(menuRepo.repoRoot, name, "local")
+            }
+            onRemoteSelect={(branch) =>
+              setPendingRemote({
+                repoRoot: menuRepo.repoRoot,
+                remote: branch.name,
+                local: defaultLocalNameForRemote(branch.name),
+                hasLocal: branch.hasLocal,
+              })
+            }
+            onRemoteCheckout={() => void handleRemoteCheckout()}
+            onCancelRemote={() => setPendingRemote(null)}
+            onRemoteLocalChange={(value) =>
+              setPendingRemote((current) =>
+                current ? { ...current, local: value } : current,
+              )
+            }
+            onRename={(branch) => handleRename(menuRepo.repoRoot, branch)}
+            onDelete={(branch) => handleDelete(menuRepo.repoRoot, branch)}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -775,7 +732,8 @@ function ScopedRepoBranchSelector({
           repoName={shortName(dialog.repoRoot)}
           targets={(branches[dialog.repoRoot] ?? [])
             .filter(
-              (branch) => branch.kind === "local" && branch.name !== dialog.current,
+              (branch) =>
+                branch.kind === "local" && branch.name !== dialog.current,
             )
             .map((branch) => branch.name)}
           onClose={() => setDialog(null)}
@@ -825,7 +783,7 @@ function ScopedRepoBranchSelector({
   );
 }
 
-function BranchFlyout({
+function BranchList({
   onOpenGraph,
   repoRoot,
   branches,
@@ -871,57 +829,51 @@ function BranchFlyout({
   onDelete: (branch: GitBranchEntry) => void;
 }) {
   const current = currentBranchOf(branches);
+  const [term, setTerm] = useState("");
+  const query = term.trim().toLowerCase();
+  const shown = query
+    ? branches.filter((branch) => branch.name.toLowerCase().includes(query))
+    : branches;
   return (
-    <DropdownMenuSubContent
-      sideOffset={4}
-      collisionPadding={16}
-      className="flex h-80 w-64 flex-col overflow-visible rounded-xl border border-border/40 bg-popover/90 p-1 shadow-lg backdrop-blur-md"
-      style={{ maxHeight: "none" }}
-    >
-      <DropdownMenuLabel className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-muted-foreground">
-        <HugeiconsIcon icon={FolderGitTwoIcon} size={12} strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 truncate">{shortName(repoRoot)}</span>
+    <>
+      <div className="flex shrink-0 items-center gap-1 pb-1">
+        <Input
+          autoFocus
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
+          onKeyDown={(event) => {
+            // The menu's typeahead would otherwise swallow every letter.
+            if (!["Escape", "ArrowDown", "ArrowUp", "Tab"].includes(event.key))
+              event.stopPropagation();
+          }}
+          placeholder="搜索分支"
+          aria-label="搜索分支"
+          className="h-7 flex-1 rounded-lg px-2.5 text-xs md:text-xs"
+        />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="size-7 cursor-pointer rounded-md text-muted-foreground"
+          title="新建分支…"
+          aria-label="新建分支"
+          disabled={busyOp !== null}
+          onClick={onNewBranch}
+        >
+          <HugeiconsIcon
+            icon={GitBranchPlusIcon}
+            size={14}
+            strokeWidth={1.75}
+          />
+        </Button>
         <BranchActionsMenu
           currentBranch={current}
           busy={busyOp !== null || (loading && branches.length === 0)}
           onPull={onPull}
           onChooseTarget={onChooseTarget}
           onDiff={onDiff}
+          onWorktrees={onWorktrees}
         />
-      </DropdownMenuLabel>
-      <DropdownMenuItem
-        disabled={busyOp !== null}
-        onSelect={(e) => {
-          e.preventDefault();
-          onNewBranch();
-        }}
-        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
-      >
-        <HugeiconsIcon
-          icon={GitBranchPlusIcon}
-          size={13}
-          strokeWidth={1.75}
-          className="shrink-0 text-muted-foreground"
-        />
-        新建分支…
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        disabled={busyOp !== null}
-        onSelect={(e) => {
-          e.preventDefault();
-          onWorktrees();
-        }}
-        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
-      >
-        <HugeiconsIcon
-          icon={FolderOpenIcon}
-          size={13}
-          strokeWidth={1.75}
-          className="shrink-0 text-muted-foreground"
-        />
-        工作树…
-      </DropdownMenuItem>
-      <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading && branches.length === 0 ? (
           <div className="flex items-center gap-2 px-2.5 py-2 text-[11px] text-muted-foreground">
@@ -949,13 +901,13 @@ function BranchFlyout({
               onClick={onRetry}
               disabled={loading}
             >
-              Retry
+              重试
             </Button>
           </div>
         ) : null}
         {(!loading || branches.length > 0) &&
           renderBranches(
-            branches,
+            shown,
             checkingOut ?? (busyOp ? "operation" : null),
             repoRoot,
             onSelectLocal,
@@ -965,7 +917,7 @@ function BranchFlyout({
             onOpenGraph,
           )}
       </div>
-    </DropdownMenuSubContent>
+    </>
   );
 }
 
@@ -984,14 +936,14 @@ function renderBranches(
   if (branches.length === 0) {
     return (
       <div className="px-2.5 py-2 text-[11px] text-muted-foreground">
-        无分支
+        没有匹配的分支
       </div>
     );
   }
   return (
     <>
       {locals.length > 0 ? (
-        <DropdownMenuLabel className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+        <DropdownMenuLabel className="px-2.5 py-1 text-[10.5px] font-normal text-muted-foreground">
           本地分支
         </DropdownMenuLabel>
       ) : null}
@@ -1010,7 +962,7 @@ function renderBranches(
       {remotes.length > 0 ? (
         <>
           <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
-          <DropdownMenuLabel className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+          <DropdownMenuLabel className="px-2.5 py-1 text-[10.5px] font-normal text-muted-foreground">
             远程分支
           </DropdownMenuLabel>
         </>
@@ -1063,7 +1015,7 @@ function BranchItem({
         e.preventDefault();
         onSelect();
       }}
-      className="group flex cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5"
+      className="group flex min-h-7 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1"
     >
       {busy ? (
         <Spinner className="size-3 shrink-0" />
@@ -1080,7 +1032,7 @@ function BranchItem({
       )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-xs">{branch.name}</span>
-        {branch.upstream ? (
+        {branch.upstream && !branch.upstream.endsWith(`/${branch.name}`) ? (
           <span className="truncate text-[9.5px] text-muted-foreground/60">
             → {branch.upstream}
           </span>
@@ -1100,7 +1052,7 @@ function BranchItem({
         </span>
       ) : null}
       <GraphButton
-        label={`查看 ${branch.name} 的 Commit Graph`}
+        label={`查看 ${branch.name} 的提交历史`}
         onClick={onOpenGraph}
       />
       {showRename || showDelete ? (
@@ -1155,7 +1107,7 @@ function GraphButton({
       type="button"
       title={label}
       aria-label={label}
-      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring"
+      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring"
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") event.stopPropagation();

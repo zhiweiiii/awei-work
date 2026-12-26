@@ -114,19 +114,19 @@ export function HistoryFilterBar({
       <Input
         value={searchInput}
         onChange={(event) => onSearchChange(event.target.value)}
-        aria-label="Search loaded commits"
-        placeholder="Search loaded commits"
+        aria-label="搜索已加载的提交"
+        placeholder="搜索已加载的提交"
         maxLength={1024}
         className="h-7 min-w-32 flex-1 text-[11px]"
       />
       <ToggleButton
-        title="Regular expression search"
+        title="正则搜索"
         active={!!searchOptions.regex}
         icon={RegexIcon}
         onClick={() => updateSearchOptions({ regex: !searchOptions.regex })}
       />
       <ToggleButton
-        title="Case sensitive search"
+        title="区分大小写"
         active={!!searchOptions.caseSensitive}
         icon={CaseSensitiveIcon}
         onClick={() =>
@@ -153,7 +153,7 @@ export function HistoryFilterBar({
       <label
         htmlFor={`${filterId}-no-merges`}
         className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground"
-        title="Hide merge commits"
+        title="隐藏合并提交"
       >
         <Switch
           id={`${filterId}-no-merges`}
@@ -161,12 +161,12 @@ export function HistoryFilterBar({
           checked={filters.noMerges}
           onCheckedChange={(checked) => updateFilters({ noMerges: checked })}
         />
-        No merges
+        隐藏合并
       </label>
       <label
         htmlFor={`${filterId}-first-parent`}
         className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground"
-        title="Show only the first parent of each merge commit"
+        title="合并提交只沿第一个父提交显示"
       >
         <Switch
           id={`${filterId}-first-parent`}
@@ -174,7 +174,7 @@ export function HistoryFilterBar({
           checked={filters.firstParent}
           onCheckedChange={(checked) => updateFilters({ firstParent: checked })}
         />
-        First parent
+        仅主线
       </label>
       {showClear ? (
         <Button
@@ -188,7 +188,7 @@ export function HistoryFilterBar({
           }}
         >
           <HugeiconsIcon icon={Delete02Icon} size={11} strokeWidth={1.9} />
-          Clear filters
+          清除筛选
         </Button>
       ) : null}
     </div>
@@ -240,7 +240,7 @@ function AuthorFilter({
         <Button
           size="xs"
           variant="ghost"
-          title="Filter by author"
+          title="按作者筛选"
           className="h-6 max-w-32 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
         >
           <HugeiconsIcon
@@ -249,7 +249,7 @@ function AuthorFilter({
             strokeWidth={1.9}
             className="shrink-0"
           />
-          <span className="truncate">{value ?? "All authors"}</span>
+          <span className="truncate">{value ?? "全部作者"}</span>
           <HugeiconsIcon
             icon={ArrowDown01Icon}
             size={9}
@@ -274,7 +274,7 @@ function AuthorFilter({
             strokeWidth={1.75}
             className="shrink-0 text-muted-foreground"
           />
-          All authors
+          全部作者
         </DropdownMenuItem>
         {authors.length > 0 ? (
           <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
@@ -315,7 +315,7 @@ function DateFilter({
         <Button
           size="xs"
           variant="ghost"
-          title="Filter by date"
+          title="按日期筛选"
           className="h-6 max-w-36 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
         >
           <HugeiconsIcon
@@ -403,11 +403,7 @@ function BranchFilter({
         <Button
           size="xs"
           variant="ghost"
-          title={
-            multiRepo
-              ? "Branch filter applies to the current repo only"
-              : "Filter by branch"
-          }
+          title={multiRepo ? "分支筛选只作用于当前仓库" : "按分支筛选"}
           className="h-6 max-w-36 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
         >
           <HugeiconsIcon
@@ -416,7 +412,7 @@ function BranchFilter({
             strokeWidth={1.9}
             className="shrink-0"
           />
-          <span className="truncate">{value ?? "All branches"}</span>
+          <span className="truncate">{value ?? "全部分支"}</span>
           <HugeiconsIcon
             icon={ArrowDown01Icon}
             size={9}
@@ -441,13 +437,13 @@ function BranchFilter({
             strokeWidth={1.75}
             className="shrink-0 text-muted-foreground"
           />
-          All branches
+          全部分支
         </DropdownMenuItem>
         <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
         {loading && branches.length === 0 ? (
           <div className="flex items-center gap-2 px-2.5 py-2 text-[11px] text-muted-foreground">
             <Spinner className="size-3" />
-            Loading branches…
+            正在加载分支
           </div>
         ) : null}
         {error ? (
@@ -455,15 +451,15 @@ function BranchFilter({
             role="alert"
             className="px-2.5 py-2 text-[11px] text-destructive"
           >
-            Could not list branches.
+            加载分支失败。
             <Button size="xs" variant="ghost" onClick={retry}>
-              Retry
+              重试
             </Button>
           </div>
         ) : null}
         {!loading && !error && branches.length === 0 ? (
           <div className="px-2.5 py-2 text-[11px] text-muted-foreground">
-            No branches
+            没有分支
           </div>
         ) : null}
         {branches.map((branch) => (
@@ -494,8 +490,7 @@ function BranchFilter({
           <>
             <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
             <div className="px-2.5 py-1.5 text-[10px] leading-snug text-muted-foreground/75">
-              Branch list is per-repo. Cross-repo filtering is not supported;
-              each repo is queried separately.
+              分支列表按仓库分别显示，不支持跨仓库筛选。
             </div>
           </>
         ) : null}

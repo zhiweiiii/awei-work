@@ -143,11 +143,11 @@ export function useDocument({ path, workspace, onDirtyChange }: Options) {
         if (!isCurrent() || generation !== generationRef.current) return false;
         if (conflictRef.current || (stat && stat.mtime !== known)) {
           const name = path.split(/[\\/]/).pop() ?? path;
-          toast.warning("File changed on disk", {
+          toast.warning("磁盘上的文件已变更", {
             id: `save-conflict:${path}`,
-            description: `${name} was modified by another program while you had unsaved changes. Overwrite to keep your version.`,
+            description: `${name} 在你编辑期间被其他程序修改。选择覆盖可保留你的版本。`,
             action: {
-              label: "Overwrite",
+              label: "覆盖",
               onClick: () => {
                 if (!isCurrent() || generation !== generationRef.current)
                   return;
@@ -156,7 +156,7 @@ export function useDocument({ path, workspace, onDirtyChange }: Options) {
                 const pending = saveQueueRef.current.then(overwrite, overwrite);
                 saveQueueRef.current = pending;
                 void pending.catch((error) =>
-                  toast.error("Save failed", { description: String(error) }),
+                  toast.error("保存失败", { description: String(error) }),
                 );
               },
             },

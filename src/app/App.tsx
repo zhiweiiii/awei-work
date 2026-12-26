@@ -11,6 +11,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentFileRef } from "@/lib/agentRef";
+import { Button } from "@/components/ui/button";
 import { errorToast } from "@/lib/errorToast";
 import { pathIdentity } from "@/lib/pathIdentity";
 import {
@@ -110,6 +111,8 @@ import {
   type WorkspaceEnv,
   workspaceScopeKey,
 } from "@/modules/workspace";
+import { Search01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   useCallback,
@@ -127,7 +130,11 @@ import {
   TOGGLE_BLOCK_INPUT_EVENT,
   WorkspaceInputBar,
 } from "./components/WorkspaceInputBar";
+import { SlidingPill } from "@/components/SlidingPill";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { projectCommands } from "@/modules/spaces/lib/projectCommands";
 import { WorkspaceSurface } from "./components/WorkspaceSurface";
+import { useAgentAlert } from "./hooks/useAgentAlert";
 import { useAppCloseGuard } from "./hooks/useAppCloseGuard";
 import { useWebTerminalSync } from "./hooks/useWebTerminalSync";
 import { useWebWorkspace } from "./hooks/useWebWorkspace";
@@ -156,21 +163,26 @@ function HeaderTabs({
   ];
   return (
     <>
+      <SlidingPill active={active} />
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           aria-pressed={active === t.id}
+          data-pill-active={active === t.id ? "" : undefined}
           onClick={() => onSelect(t.id)}
           className={
             active === t.id
-              ? "rounded-md bg-foreground/[0.08] px-1.5 py-0.5 text-[10.5px] font-medium text-foreground"
-              : "rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+              ? "relative flex h-7 items-center rounded-md px-2 text-[11.5px] font-medium text-foreground"
+              : "relative flex h-7 items-center rounded-md px-2 text-[11.5px] text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
           }
         >
           {t.label}
           {t.badge && t.badge > 0 ? (
-            <span className="ml-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[8px] font-bold leading-none text-primary-foreground">
+            <span
+              key={t.badge}
+              className="terax-pill-in ml-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[8px] font-bold leading-none text-primary-foreground"
+            >
               {t.badge > 99 ? "99+" : t.badge}
             </span>
           ) : null}
@@ -379,6 +391,7 @@ export default function App() {
   );
 
   const runningProjects = useRunningProjects(tabs);
+  useAgentAlert();
 
   // ALL terminal tabs across every group: the phone's switcher lists every
   // group's terminals, not just the currently active group's.
@@ -792,6 +805,17 @@ export default function App() {
     [newTab, setActiveId],
   );
 
+  const openFolder = useCallback(() => {
+    void native
+      .pickFolder(inheritedCwdForNewTab())
+      .then((path) => {
+        if (!path) return;
+        useSsh.getState().hide();
+        cdInNewTab(path);
+      })
+      .catch((error) => errorToast("打开文件夹选择窗口失败", error));
+  }, [cdInNewTab, inheritedCwdForNewTab]);
+
   const handleOpenFile = useCallback(
     (path: string, pin?: boolean) => {
       useSsh.setState({ workspaceId: null });
@@ -928,7 +952,7 @@ export default function App() {
   const handleOpenFileHistory = useCallback(async (path: string) => {
     const repo = await native.gitResolveRepo(path).catch(() => null);
     if (!repo) {
-      toast.info("No Git repository contains this file.");
+      toast.info("此文件不在任何 Git 仓库中。");
       return;
     }
     const relative = path
@@ -965,7 +989,7 @@ export default function App() {
     (tabId: number, repoRoot: string, branch: string | null) => {
       updateTab(tabId, {
         repoRoot,
-        title: branch ? `History · ${branch}` : "Git History",
+        title: branch ? `提交记录 · ${branch}` : "提交记录",
       });
     },
     [updateTab],
@@ -1589,8 +1613,15 @@ export default function App() {
             splitPaneRight: () => splitActivePaneInActiveTab("row"),
             splitPaneDown: () => splitActivePaneInActiveTab("col"),
             focusSearch: () => explorerRef.current?.focusSearch(),
-            focusExplorerSearch: () => explorerRef.current?.focusSearch(),
             toggleSidebar,
+            toggleZenMode: () => setZenMode((v) => !v),
+            openFolder,
+            projects: projectCommands(
+              allTerminalTabs,
+              spacesList,
+              currentOwnerTabId,
+              handleSelectProject,
+            ),
             openSettings: () => void openSettingsWindow(),
             openKeyboardShortcuts: () => void openSettingsWindow("shortcuts"),
           })
@@ -1610,6 +1641,11 @@ export default function App() {
       handleCloseTabOrPane,
       splitActivePaneInActiveTab,
       toggleSidebar,
+      openFolder,
+      allTerminalTabs,
+      spacesList,
+      currentOwnerTabId,
+      handleSelectProject,
     ],
   );
 
@@ -1684,7 +1720,7 @@ export default function App() {
   return (
     <ThemeProvider>
       <TooltipProvider>
-        <div className="relative flex h-screen flex-col overflow-hidden bg-background text-foreground">
+        <div className="relative flex h-screen flex-col overflow-hidden bg-chrome text-foreground">
           {!zenMode && (
             <Header
               tabs={headerTabs}
@@ -1694,6 +1730,7 @@ export default function App() {
                 const project = tabsRef.current.find((tab) => tab.id === id);
                 if (project?.kind === "terminal") handleSelectProject(project);
               }}
+              onOpenFolder={openFolder}
               onNew={openNewTab}
               onNewBlock={openNewBlockTab}
               onNewPrivate={openNewPrivateTab}
@@ -1713,16 +1750,32 @@ export default function App() {
               onReorder={reorderHeaderProjects}
               onRename={handleRenameTab}
               headerRight={
-                !sshActive && (
-                  <SessionHistoryMenu
-                    cwd={activeCwd}
-                    onRun={runInActiveTerminal}
-                    onRunAgy={
-                      isTerminalTab && activeLeafId !== null ? runAgy : null
-                    }
-                    onOpenDsh={activeCwd ? () => void openDsh() : null}
-                  />
-                )
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    title="搜索命令和项目"
+                    aria-label="搜索命令和项目"
+                    onClick={() => openCommandPalette("commands")}
+                  >
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      size={14}
+                      strokeWidth={1.75}
+                    />
+                  </Button>
+                  {!sshActive && (
+                    <SessionHistoryMenu
+                      cwd={activeCwd}
+                      onRun={runInActiveTerminal}
+                      onRunAgy={
+                        isTerminalTab && activeLeafId !== null ? runAgy : null
+                      }
+                      onOpenDsh={activeCwd ? () => void openDsh() : null}
+                    />
+                  )}
+                </>
               }
               groupSwitcher={
                 <GroupSwitcher
@@ -1821,7 +1874,7 @@ export default function App() {
                     persistSidebarCollapsed(size.inPixels <= 0);
                   }}
                 >
-                  <div className="relative flex h-full min-h-0 flex-col border-r border-border/60 bg-card">
+                  <div className="relative flex h-full min-h-0 flex-col">
                     <div
                       ref={setSshSidebarHost}
                       className={`absolute inset-0 ${sshVisible ? "z-10" : "invisible pointer-events-none"}`}
@@ -1831,134 +1884,150 @@ export default function App() {
                       className={`min-h-0 flex-1 terax-panel-in ${sshVisible ? "invisible pointer-events-none" : ""}`}
                       inert={sshVisible ? true : undefined}
                     >
-                      {sidebarView === "explorer" ? (
-                        <FileExplorer
-                          ref={explorerRef}
-                          rootPath={explorerRoot}
-                          gitRepos={explorerGitRepos}
-                          gitStatuses={
-                            explorerGitDecorations ? explorerGitStatuses : null
-                          }
-                          activeFilePath={explorerActiveFilePath}
-                          openFilePaths={explorerOpenFilePaths}
-                          onOpenFile={handleOpenFile}
-                          onOpenSearchHit={openContentHit}
-                          onPathRenamed={handlePathRenamed}
-                          onPathDeleted={handlePathDeleted}
-                          onRevealInTerminal={cdInNewTab}
-                          onOpenInSourceControl={
-                            handleOpenRepositoryInSourceControl
-                          }
-                          onOpenGitHistory={handleOpenGitHistoryForPath}
-                          onOpenFileHistory={handleOpenFileHistory}
-                          onAttachToAgent={handleAttachFileToAgent}
-                          pathDropTarget={terminalPathDropTarget}
-                        />
-                      ) : (
-                        <SourceControlPanel
-                          open={sidebarOpen}
-                          sourceControl={sourceControl}
-                          repos={multiRepo.repos}
-                          repoStatusEntries={multiRepo.repoStatusEntries}
-                          applyRepoStatus={multiRepo.applyRepoStatus}
-                          refreshRepoStatus={multiRepo.refreshRepoStatus}
-                          refreshAllRepoStatuses={
-                            multiRepo.refreshAllRepoStatuses
-                          }
-                          syncProgress={multiRepo.syncProgress}
-                          onDismissSyncProgress={multiRepo.clearSyncProgress}
-                          buildPushPlan={multiRepo.buildPushPlan}
-                          pushAllAdvanced={multiRepo.pushAllAdvanced}
-                          onManageRemotes={() => setRemoteManagerOpen(true)}
-                          onCloneRepository={() => setCloneRepositoryOpen(true)}
-                          onOpenDiff={openGitDiffTab}
-                          onOpenFile={handleOpenFile}
-                          onNavigateToPath={cdInNewTab}
-                          repositoryTarget={sourceControlRepositoryTarget}
-                          onFollowRepositoryContext={
-                            handleFollowRepositoryContext
-                          }
-                          headerExtra={
-                            <RepoBranchSelector
-                              repos={multiRepo.repos}
-                              onOpenGraph={openCommitHistoryTab}
-                              activeRepo={multiRepo.activeRepo}
-                              activeBranch={
-                                multiRepo.summary.status?.branch ?? null
-                              }
-                              onChangeRepo={(repoRoot) => {
-                                multiRepo.setActiveRepo(repoRoot);
-                                retargetFixedRepository(repoRoot);
-                              }}
-                              onRescan={multiRepo.scanRepos}
-                              onCheckedOut={() =>
-                                void multiRepo.summary.refresh({
-                                  remote: "never",
-                                  force: true,
-                                })
-                              }
-                              onOpenPath={cdInNewTab}
-                            />
-                          }
-                        />
-                      )}
+                      <ErrorBoundary>
+                        {sidebarView === "explorer" ? (
+                          <FileExplorer
+                            ref={explorerRef}
+                            rootPath={explorerRoot}
+                            gitRepos={explorerGitRepos}
+                            gitStatuses={
+                              explorerGitDecorations
+                                ? explorerGitStatuses
+                                : null
+                            }
+                            activeFilePath={explorerActiveFilePath}
+                            openFilePaths={explorerOpenFilePaths}
+                            onOpenFile={handleOpenFile}
+                            onOpenSearchHit={openContentHit}
+                            onPathRenamed={handlePathRenamed}
+                            onPathDeleted={handlePathDeleted}
+                            onRevealInTerminal={cdInNewTab}
+                            onOpenInSourceControl={
+                              handleOpenRepositoryInSourceControl
+                            }
+                            onOpenGitHistory={handleOpenGitHistoryForPath}
+                            onOpenFileHistory={handleOpenFileHistory}
+                            onAttachToAgent={handleAttachFileToAgent}
+                            pathDropTarget={terminalPathDropTarget}
+                          />
+                        ) : (
+                          <SourceControlPanel
+                            open={sidebarOpen}
+                            sourceControl={sourceControl}
+                            repos={multiRepo.repos}
+                            repoStatusEntries={multiRepo.repoStatusEntries}
+                            applyRepoStatus={multiRepo.applyRepoStatus}
+                            refreshRepoStatus={multiRepo.refreshRepoStatus}
+                            refreshAllRepoStatuses={
+                              multiRepo.refreshAllRepoStatuses
+                            }
+                            syncProgress={multiRepo.syncProgress}
+                            onDismissSyncProgress={multiRepo.clearSyncProgress}
+                            buildPushPlan={multiRepo.buildPushPlan}
+                            pushAllAdvanced={multiRepo.pushAllAdvanced}
+                            onManageRemotes={() => setRemoteManagerOpen(true)}
+                            onCloneRepository={() =>
+                              setCloneRepositoryOpen(true)
+                            }
+                            onOpenDiff={openGitDiffTab}
+                            onOpenFile={handleOpenFile}
+                            onAttachToAgent={handleAttachFileToAgent}
+                            onOpenHistory={(repoRoot, branch) =>
+                              openCommitHistoryTab({ repoRoot, branch })
+                            }
+                            repositoryTarget={sourceControlRepositoryTarget}
+                            onFollowRepositoryContext={
+                              handleFollowRepositoryContext
+                            }
+                            headerExtra={
+                              <RepoBranchSelector
+                                repos={multiRepo.repos}
+                                onOpenGraph={openCommitHistoryTab}
+                                activeRepo={multiRepo.activeRepo}
+                                activeBranch={
+                                  multiRepo.summary.status?.branch ?? null
+                                }
+                                onChangeRepo={(repoRoot) => {
+                                  multiRepo.setActiveRepo(repoRoot);
+                                  retargetFixedRepository(repoRoot);
+                                }}
+                                onRescan={multiRepo.scanRepos}
+                                onCheckedOut={() =>
+                                  void multiRepo.summary.refresh({
+                                    remote: "never",
+                                    force: true,
+                                  })
+                                }
+                                onOpenPath={cdInNewTab}
+                              />
+                            }
+                          />
+                        )}
+                      </ErrorBoundary>
                     </div>
                   </div>
                 </ResizablePanel>
-                <ResizableHandle withHandle />
+                <ResizableHandle className="bg-transparent after:rounded-full after:transition-colors hover:after:bg-foreground/20 data-[separator=active]:after:bg-foreground/30" />
                 <ResizablePanel id="workspace" defaultSize="78%" minSize="30%">
-                  <div className="relative h-full min-h-0">
+                  <div
+                    className={`h-full min-h-0 ${zenMode ? "" : "pr-1.5 pl-1.5"}`}
+                  >
                     <div
-                      className={`flex h-full min-h-0 flex-col ${sshActive ? "invisible pointer-events-none" : ""}`}
-                      inert={sshActive ? true : undefined}
+                      className={`relative h-full min-h-0 overflow-hidden bg-background ${zenMode ? "" : "terax-canvas rounded-xl"}`}
                     >
-                      <div className="relative min-h-0 flex-1">
-                        <WorkspaceSurface
-                          onReopenProject={(id) => {
-                            const project = tabsRef.current.find(
-                              (tab) => tab.id === id,
-                            );
-                            if (project?.kind === "terminal")
-                              handleSelectProject(project);
-                          }}
-                          onNewProject={openNewTab}
-                          spaces={spacesList}
-                          tabs={tabs}
-                          activeId={activeId}
-                          activeTab={activeTab}
-                          registerTerminalHandle={registerTerminalHandle}
-                          onCwd={handleTerminalCwd}
-                          onExit={handleLeafExit}
-                          onFocusLeaf={handleFocusLeaf}
-                          registerEditorHandle={registerEditorHandle}
-                          onEditorDirtyChange={handleEditorDirty}
-                          onEditorCloseTab={disposeTab}
-                          registerPreviewHandle={registerPreviewHandle}
-                          onPreviewUrlChange={handlePreviewUrl}
-                          registerMarkdownHandle={registerMarkdownHandle}
-                          registerGitDiffHandle={registerGitDiffHandle}
-                          onAttachToAgent={handleAttachFileToAgent}
-                          registerGitHistoryHandle={registerGitHistoryHandle}
-                          onOpenCommitFile={openCommitFileDiffTab}
-                          gitHistoryRepos={multiRepo.repos}
-                          onSwitchGitHistoryRepo={handleSwitchHistoryRepo}
-                          onSetMarkdownView={setMarkdownView}
-                          onOpenMarkdownPath={handleOpenFile}
+                      <div
+                        className={`flex h-full min-h-0 flex-col ${sshActive ? "invisible pointer-events-none" : ""}`}
+                        inert={sshActive ? true : undefined}
+                      >
+                        <div className="relative min-h-0 flex-1">
+                          <WorkspaceSurface
+                            onReopenProject={(id) => {
+                              const project = tabsRef.current.find(
+                                (tab) => tab.id === id,
+                              );
+                              if (project?.kind === "terminal")
+                                handleSelectProject(project);
+                            }}
+                            onNewProject={openNewTab}
+                            onOpenFolder={openFolder}
+                            spaces={spacesList}
+                            tabs={tabs}
+                            activeId={activeId}
+                            activeTab={activeTab}
+                            registerTerminalHandle={registerTerminalHandle}
+                            onCwd={handleTerminalCwd}
+                            onExit={handleLeafExit}
+                            onFocusLeaf={handleFocusLeaf}
+                            registerEditorHandle={registerEditorHandle}
+                            onEditorDirtyChange={handleEditorDirty}
+                            onEditorCloseTab={disposeTab}
+                            registerPreviewHandle={registerPreviewHandle}
+                            onPreviewUrlChange={handlePreviewUrl}
+                            registerMarkdownHandle={registerMarkdownHandle}
+                            registerGitDiffHandle={registerGitDiffHandle}
+                            onAttachToAgent={handleAttachFileToAgent}
+                            registerGitHistoryHandle={registerGitHistoryHandle}
+                            onOpenCommitFile={openCommitFileDiffTab}
+                            gitHistoryRepos={multiRepo.repos}
+                            onSwitchGitHistoryRepo={handleSwitchHistoryRepo}
+                            onSetMarkdownView={setMarkdownView}
+                            onOpenMarkdownPath={handleOpenFile}
+                          />
+                        </div>
+
+                        <WorkspaceInputBar
+                          isBlockTab={isBlockTab}
+                          isTerminalTab={isTerminalTab}
+                          activeLeafId={activeLeafId}
+                          cwd={activeCwd}
+                          home={home}
                         />
                       </div>
-
-                      <WorkspaceInputBar
-                        isBlockTab={isBlockTab}
-                        isTerminalTab={isTerminalTab}
-                        activeLeafId={activeLeafId}
-                        cwd={activeCwd}
-                        home={home}
+                      <div
+                        ref={setSshWorkspaceHost}
+                        className={`absolute inset-0 ${sshActive ? "z-10" : "invisible pointer-events-none"}`}
                       />
                     </div>
-                    <div
-                      ref={setSshWorkspaceHost}
-                      className={`absolute inset-0 ${sshActive ? "z-10" : "invisible pointer-events-none"}`}
-                    />
                   </div>
                 </ResizablePanel>
               </ResizablePanelGroup>

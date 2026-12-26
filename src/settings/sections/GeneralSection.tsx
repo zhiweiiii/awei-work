@@ -30,6 +30,7 @@ import { usePreferencesStore } from "@/modules/settings/preferences";
 import type { ThemePref } from "@/modules/settings/store";
 import {
   setAgentKeyPassthrough,
+  setTaskbarAlert,
   setAgentVisible,
   setAutostart,
   setExplorerGitDecorations,
@@ -109,6 +110,7 @@ export function GeneralSection() {
     gitCommitMessageModel.startsWith("gateway-model:") &&
     !gatewayModels.some((option) => option.value === gitCommitMessageModel);
   const agentKeyPassthrough = usePreferencesStore((s) => s.agentKeyPassthrough);
+  const taskbarAlert = usePreferencesStore((s) => s.taskbarAlert);
   const hiddenAgents = usePreferencesStore((s) => s.hiddenAgents);
   const preferencesReady = usePreferencesStore((s) => s.hydrated);
   const terminalWebglEnabled = usePreferencesStore(
@@ -161,7 +163,7 @@ export function GeneralSection() {
         if (alive) setShells(value);
       })
       .catch((error) => {
-        if (alive) errorToast("Could not list shells", error);
+        if (alive) errorToast("读取终端列表失败", error);
       });
     return () => {
       alive = false;
@@ -178,7 +180,7 @@ export function GeneralSection() {
       else await disable();
       await setAutostart(next);
     } catch (e) {
-      if (mountedRef.current) errorToast("Could not change autostart", e);
+      if (mountedRef.current) errorToast("修改开机启动失败", e);
     } finally {
       autostartInFlight.current = false;
       if (mountedRef.current) setAutostartBusy(false);
@@ -249,6 +251,16 @@ export function GeneralSection() {
             onCheckedChange={(v) => savePreference(setAgentKeyPassthrough(v))}
           />
         </SettingRow>
+        <SettingRow
+          title="任务栏提醒"
+          description="窗口不在前台时，agent 完成或等待确认会让任务栏图标闪烁，切回窗口后停止。"
+        >
+          <Switch
+            checked={taskbarAlert}
+            aria-label="任务栏提醒"
+            onCheckedChange={(v) => savePreference(setTaskbarAlert(v))}
+          />
+        </SettingRow>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -299,15 +311,20 @@ export function GeneralSection() {
                 savePreference(setGitCommitMessageModel(value));
             }}
           >
-            <SelectTrigger aria-label="提交信息生成模型" className="w-72 max-w-full">
+            <SelectTrigger
+              aria-label="提交信息生成模型"
+              className="w-72 max-w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(GIT_COMMIT_MESSAGE_MODELS).map(([value, label]) => (
-                <SelectItem value={value} key={value}>
-                  {label}
-                </SelectItem>
-              ))}
+              {Object.entries(GIT_COMMIT_MESSAGE_MODELS).map(
+                ([value, label]) => (
+                  <SelectItem value={value} key={value}>
+                    {label}
+                  </SelectItem>
+                ),
+              )}
               {gatewayModels.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
                   {label}
@@ -604,7 +621,7 @@ function WebPassword() {
       })
       .catch((error) => {
         if (mountedRef.current && generation === generationRef.current)
-          errorToast("Could not read phone password status", error);
+          errorToast("读取手机密码状态失败", error);
       });
     return () => {
       mountedRef.current = false;
@@ -631,8 +648,7 @@ function WebPassword() {
         toast.success("密码已更新，已登录的手机需要重新输入");
       })
       .catch((error) => {
-        if (mountedRef.current)
-          errorToast("Could not save phone password", error);
+        if (mountedRef.current) errorToast("保存手机密码失败", error);
       })
       .finally(() => {
         busyRef.current = false;
@@ -654,7 +670,7 @@ function WebPassword() {
         <div className="flex flex-col items-end gap-1.5">
           <Input
             type="password"
-            aria-label="New phone access password"
+            aria-label="新的手机访问密码"
             disabled={busy}
             maxLength={256}
             value={value}
@@ -665,7 +681,7 @@ function WebPassword() {
           />
           <Input
             type="password"
-            aria-label="Confirm phone access password"
+            aria-label="确认手机访问密码"
             disabled={busy}
             maxLength={256}
             value={confirm}

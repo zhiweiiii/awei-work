@@ -117,7 +117,7 @@ function ProjectRow({
       </span>
       {runningIds.has(project.id) ? (
         <span className="shrink-0 text-[10px] text-emerald-600 dark:text-emerald-400">
-          Agent
+          Agent 运行中
         </span>
       ) : null}
       {activeId === project.id ? (

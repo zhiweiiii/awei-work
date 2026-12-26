@@ -249,7 +249,7 @@ function buildRows(
             key: `loading:${path}`,
             depth: depth + 1,
             tone: "muted",
-            message: "Loading…",
+            message: "正在加载",
           });
         } else if (child?.status === "error") {
           rows.push({
@@ -458,7 +458,8 @@ export const FileExplorer = memo(
       if (!pathIdentity(activeFilePath).startsWith(`${pathIdentity(root)}/`))
         return;
       // Tree rows are keyed under the root's own spelling, drive case included.
-      const target = root + activeFilePath.slice(root.length).replace(/\\/g, "/");
+      const target =
+        root + activeFilePath.slice(root.length).replace(/\\/g, "/");
       // Expand every ancestor dir from the root down to the file's parent so
       // the file row actually exists in the tree, then select + reveal it.
       const parts = target.slice(root.length + 1).split("/");
@@ -547,9 +548,7 @@ export const FileExplorer = memo(
             strokeWidth={1.5}
             className="text-muted-foreground"
           />
-          <div className="text-xs text-muted-foreground">
-            No current directory
-          </div>
+          <div className="text-xs text-muted-foreground">没有当前目录</div>
         </div>
       );
     }
@@ -711,19 +710,22 @@ export const FileExplorer = memo(
         }
         ref={containerRef}
         role="group"
-        aria-label="File explorer"
-        className="flex h-full flex-col outline-none"
+        aria-label="文件"
+        className="group/explorer flex h-full flex-col outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-2">
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 px-2">
           <ExplorerTabs.List
-            className="flex h-8 min-w-0 basis-36 flex-1 items-center gap-1"
+            className={cn(
+              "flex h-8 min-w-0 flex-1 items-center gap-1",
+              view === "search" ? "basis-44" : "basis-20",
+            )}
             aria-label="文件栏页面"
           >
             <ExplorerTabs.Trigger
               value="files"
-              className="flex min-w-0 flex-1 items-center rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground outline-none hover:bg-foreground/[0.04] hover:text-foreground data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              className="flex min-w-0 flex-1 items-center rounded-md px-1.5 py-1 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.04] hover:text-foreground data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
               title={rootBranch ? `${rootPath}（${rootBranch}）` : rootPath}
             >
               <img
@@ -742,22 +744,24 @@ export const FileExplorer = memo(
                 ) : null}
               </span>
             </ExplorerTabs.Trigger>
-            <ExplorerTabs.Trigger
-              value="search"
-              className="shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground outline-none hover:bg-foreground/[0.04] hover:text-foreground data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              搜索结果
-            </ExplorerTabs.Trigger>
+            {view === "search" ? (
+              <ExplorerTabs.Trigger
+                value="search"
+                className="shrink-0 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.04] hover:text-foreground data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                搜索结果
+              </ExplorerTabs.Trigger>
+            ) : null}
           </ExplorerTabs.List>
-          <div className="ml-auto flex h-8 shrink-0 items-center gap-1">
+          <div className="ml-auto hidden h-8 shrink-0 items-center group-hover/explorer:flex group-focus-within/explorer:flex has-data-[state=open]:flex">
             <Button
               variant="ghost"
               size="icon"
               className="size-6 text-muted-foreground hover:text-foreground"
               onClick={locateActiveFile}
               disabled={!activeFilePath}
-              title="Locate active file"
-              aria-label="Locate active file"
+              title="定位当前文件"
+              aria-label="定位当前文件"
             >
               <HugeiconsIcon icon={Target01Icon} size={13} strokeWidth={2} />
             </Button>
@@ -770,7 +774,7 @@ export const FileExplorer = memo(
                 setView("files");
                 tree.beginCreate(rootPath, "file");
               }}
-              title="New file"
+              title="新建文件"
             >
               <HugeiconsIcon icon={FileAddIcon} size={13} strokeWidth={2} />
             </Button>
@@ -782,7 +786,7 @@ export const FileExplorer = memo(
                 setView("files");
                 tree.beginCreate(rootPath, "dir");
               }}
-              title="New folder"
+              title="新建文件夹"
             >
               <HugeiconsIcon icon={FolderAddIcon} size={13} strokeWidth={2} />
             </Button>
@@ -815,7 +819,7 @@ export const FileExplorer = memo(
                     applyFilter(setShowHidden, v !== true)
                   }
                 >
-                  隐藏 隐藏文件
+                  不显示隐藏文件
                 </DropdownMenuCheckboxItem>
                 {/* Without git decorations Rust never fills `gitignored`, so
                   every entry reads as not-ignored and this filter would
@@ -835,7 +839,7 @@ export const FileExplorer = memo(
                     applyFilter(setHideGitIgnored, v === true)
                   }
                 >
-                  隐藏 git 忽略文件
+                  不显示 git 忽略的文件
                 </DropdownMenuCheckboxItem>
                 {!gitDecorations ? (
                   <p className="px-3 pb-1.5 text-[10.5px] leading-snug text-muted-foreground">
@@ -852,7 +856,7 @@ export const FileExplorer = memo(
                 if (view === "search") searchRef.current?.refresh();
                 else tree.refresh(rootPath);
               }}
-              title={view === "search" ? "刷新搜索结果" : "Refresh"}
+              title={view === "search" ? "刷新搜索结果" : "刷新"}
             >
               <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={2} />
             </Button>
@@ -942,7 +946,7 @@ export const FileExplorer = memo(
                     <InlineInput
                       initial=""
                       placeholder={
-                        pendingAtRoot.kind === "dir" ? "New folder" : "New file"
+                        pendingAtRoot.kind === "dir" ? "新建文件夹" : "新建文件"
                       }
                       onCommit={tree.commitCreate}
                       onCancel={tree.cancelCreate}
@@ -951,7 +955,7 @@ export const FileExplorer = memo(
                 ) : null}
                 {root?.status === "loading" && (
                   <div className="px-3 py-2 text-[11px] text-muted-foreground">
-                    Loading…
+                    正在加载
                   </div>
                 )}
                 {root?.status === "error" && (
@@ -1119,7 +1123,7 @@ export const FileExplorer = memo(
                     className={COMPACT_ITEM}
                     onSelect={() => onAttachToAgent?.(menuTarget.path)}
                   >
-                    发送到 agent
+                    添加到 agent
                   </ContextMenuItem>
                   <ContextMenuSeparator />
                   <ContextMenuItem

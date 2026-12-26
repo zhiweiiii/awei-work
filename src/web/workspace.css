@@ -419,13 +419,12 @@ button.workspace-group-name[aria-expanded="true"]::before {
   font-weight: 700;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes workspace-sheet-in {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .workspace-sheet[open] { animation: workspace-sheet-in 160ms ease-out; }
-  .resident-project,
-  .workspace-project-pick,
-  .workspace-chip { transition: background-color 160ms ease-out, color 160ms ease-out; }
+@keyframes workspace-sheet-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
+.workspace-sheet[open] { animation: workspace-sheet-in 160ms ease-out; }
+.resident-project,
+.workspace-project-pick,
+.workspace-chip { transition: background-color 160ms ease-out, color 160ms ease-out; }
+

@@ -37,7 +37,7 @@ export function PaneTreeView(props: Props) {
     const b = getBundle(node.id);
     return (
       <section
-        aria-label="Terminal pane"
+        aria-label="终端"
         onMouseDownCapture={() => {
           if (!focused) onFocusLeaf(node.id);
           // Take DOM focus every time, not only when the ACTIVE leaf changes.
@@ -102,7 +102,7 @@ function DropOverlay({ leafId }: { leafId: number }) {
   if (!active) return null;
   return (
     <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-lg border border-primary/45 bg-background/70 text-xs font-medium text-foreground shadow-lg backdrop-blur-sm">
-      Drop file path here
+      松开以插入文件路径
     </div>
   );
 }

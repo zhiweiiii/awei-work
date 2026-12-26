@@ -73,7 +73,7 @@ export function useRepositoryTargeting({
           return null;
         }
         if (!repo) {
-          toast.info("No Git repository contains this folder.");
+          toast.info("此文件夹不在任何 Git 仓库中。");
         }
         return repo;
       } catch (error) {
@@ -82,7 +82,7 @@ export function useRepositoryTargeting({
           requestId === requestRef.current &&
           isContextCurrent(spaceId, workspaceKey)
         ) {
-          errorToast("Could not resolve Git repository", error);
+          errorToast("识别 Git 仓库失败", error);
         }
         return null;
       }
@@ -150,8 +150,14 @@ export function useRepositoryTargeting({
       if (!isContextCurrent(spaceId, workspaceKey)) return;
       sourceControlRequestRef.current += 1;
       setTargets((current) =>
-        repositoryTargetForSpace(current, spaceId, workspaceKey).mode === "fixed"
-          ? setRepositoryTargetForSpace(current, spaceId, workspaceKey, repoRoot)
+        repositoryTargetForSpace(current, spaceId, workspaceKey).mode ===
+        "fixed"
+          ? setRepositoryTargetForSpace(
+              current,
+              spaceId,
+              workspaceKey,
+              repoRoot,
+            )
           : current,
       );
     },

@@ -54,7 +54,7 @@ export function LspInstallDialog({ server, onClose }: Props) {
       await navigator.clipboard.writeText(server.install.command);
       if (mountedRef.current && currentRef.current === server) setCopied(true);
     } catch (error) {
-      errorToast("Could not copy install command", error);
+      errorToast("复制安装命令失败", error);
     }
   };
 
@@ -80,7 +80,7 @@ export function LspInstallDialog({ server, onClose }: Props) {
       }
       setNotFound(true);
     } catch (error) {
-      errorToast("Could not enable language server", error);
+      errorToast("启用语言服务失败", error);
     } finally {
       busyRef.current = false;
       if (mountedRef.current) setChecking(false);
@@ -137,7 +137,7 @@ export function LspInstallDialog({ server, onClose }: Props) {
               className="mr-auto"
               onClick={() =>
                 void openUrl(server.install?.docsUrl ?? "").catch((error) =>
-                  errorToast("Could not open install documentation", error),
+                  errorToast("打开安装文档失败", error),
                 )
               }
             >

@@ -6,7 +6,7 @@ export async function copyToClipboard(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
   } catch (error) {
-    toast.error(`Could not copy path: ${String(error)}`);
+    toast.error(`复制路径失败：${String(error)}`);
   }
 }
 
@@ -16,8 +16,7 @@ export function relativePath(rootPath: string, path: string): string {
   const rootKey = pathIdentity(root);
   const key = pathIdentity(normalized);
   if (key === rootKey) return ".";
-  if (key.startsWith(`${rootKey}/`))
-    return normalized.slice(root.length + 1);
+  if (key.startsWith(`${rootKey}/`)) return normalized.slice(root.length + 1);
   return path;
 }
 
@@ -41,7 +40,7 @@ export async function revealInFinder(path: string): Promise<void> {
   } catch (e) {
     console.error("revealItemInDir failed:", e);
     const message = typeof e === "string" ? e : String(e);
-    toast.error(`Could not reveal in the file manager: ${message}`);
+    toast.error(`在资源管理器中显示失败：${message}`);
   }
 }
 
@@ -56,6 +55,6 @@ export async function openWithSystemApp(path: string): Promise<void> {
   } catch (e) {
     console.error("openPath failed:", e);
     const message = typeof e === "string" ? e : String(e);
-    toast.error(`Could not open with the system app: ${message}`);
+    toast.error(`用系统程序打开失败：${message}`);
   }
 }

@@ -45,7 +45,7 @@ function useLspAction() {
     try {
       await work();
     } catch (error) {
-      errorToast("Could not update language server", error);
+      errorToast("更新语言服务失败", error);
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -69,10 +69,10 @@ export function LspStatusPill({ filePath }: Props) {
           onClick={() =>
             void run(() => setLspActivation(hint.preset.id, "enabled"))
           }
-          title={`Start ${hint.preset.command} for this workspace`}
+          title={`为此项目启动 ${hint.preset.command}`}
         >
           <HugeiconsIcon icon={SourceCodeIcon} size={11} strokeWidth={2} />
-          <span>Enable {hint.preset.name} LSP</span>
+          <span>启用 {hint.preset.name} LSP</span>
         </button>
         <DismissButton preset={hint.preset} />
       </span>
@@ -110,11 +110,7 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={PILL_CLASS}
-          title="Language server stopped"
-        >
+        <button type="button" className={PILL_CLASS} title="语言服务已停止">
           <span className="size-1.5 rounded-full bg-destructive" />
           <span>{preset.name} LSP</span>
         </button>
@@ -125,7 +121,7 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
         className="w-72 max-w-[calc(100vw-24px)] p-3 text-xs [&_button]:cursor-pointer"
       >
         <div className="mb-1 font-medium text-foreground">
-          {preset.name} language server stopped
+          {preset.name} 语言服务已停止
         </div>
         <p className="mb-2 text-muted-foreground">{reason}</p>
         <div className="flex items-center gap-1.5">
@@ -136,7 +132,7 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
             onClick={() => void run(() => restartPresetSessions(preset.id))}
           >
             <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
-            Restart
+            重启
           </button>
           <button
             type="button"
@@ -146,7 +142,7 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
               void run(() => setLspActivation(preset.id, "dismissed"))
             }
           >
-            Disable
+            停用
           </button>
         </div>
       </PopoverContent>
@@ -162,7 +158,7 @@ function DismissButton({ preset }: { preset: LspPreset }) {
       className="rounded-full p-0.5 hover:bg-foreground/10"
       disabled={busy}
       onClick={() => void run(() => setLspActivation(preset.id, "dismissed"))}
-      title="Dismiss (you can re-enable from Settings)"
+      title="忽略，可在设置中重新启用"
     >
       <HugeiconsIcon icon={Cancel01Icon} size={9} strokeWidth={2.2} />
     </button>
@@ -186,7 +182,7 @@ function InstallPill({ preset }: { preset: LspPreset }) {
       .then(() => {
         if (mounted.current) setCopied(true);
       })
-      .catch((error) => errorToast("Could not copy install command", error));
+      .catch((error) => errorToast("复制安装命令失败", error));
   };
 
   const checkAgain = () => {
@@ -199,7 +195,7 @@ function InstallPill({ preset }: { preset: LspPreset }) {
         <PopoverTrigger asChild>
           <button type="button" className="flex items-center gap-1">
             <HugeiconsIcon icon={SourceCodeIcon} size={11} strokeWidth={2} />
-            <span>Install {preset.name} LSP</span>
+            <span>安装 {preset.name} LSP</span>
           </button>
         </PopoverTrigger>
         <DismissButton preset={preset} />
@@ -210,12 +206,12 @@ function InstallPill({ preset }: { preset: LspPreset }) {
         className="w-80 max-w-[calc(100vw-24px)] p-3 text-xs [&_button]:cursor-pointer"
       >
         <div className="mb-2 font-medium text-foreground">
-          {preset.name} language server
+          {preset.name} 语言服务
         </div>
         <p className="mb-2 text-muted-foreground">
-          awei-work found no{" "}
-          <code className="text-foreground">{preset.command}</code> on your
-          PATH. Install it, then check again:
+          没有在 PATH 中找到{" "}
+          <code className="text-foreground">{preset.command}</code>
+          ，安装后重新检查：
         </p>
         {install?.command ? (
           <div className="mb-2 flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-[11px]">
@@ -226,7 +222,7 @@ function InstallPill({ preset }: { preset: LspPreset }) {
               type="button"
               className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               onClick={copy}
-              title="Copy command"
+              title="复制命令"
             >
               <HugeiconsIcon
                 icon={copied ? Tick02Icon : Copy01Icon}
@@ -237,7 +233,7 @@ function InstallPill({ preset }: { preset: LspPreset }) {
           </div>
         ) : (
           <p className="mb-2 text-muted-foreground">
-            Install a Windows-compatible server and add its command to PATH.
+            安装支持 Windows 的语言服务，并把命令加入 PATH。
           </p>
         )}
         <div className="flex items-center justify-between">
@@ -247,11 +243,11 @@ function InstallPill({ preset }: { preset: LspPreset }) {
               className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               onClick={() =>
                 void openUrl(install.docsUrl).catch((error) =>
-                  errorToast("Could not open install documentation", error),
+                  errorToast("打开安装文档失败", error),
                 )
               }
             >
-              Documentation
+              文档
             </button>
           ) : (
             <span />
@@ -262,7 +258,7 @@ function InstallPill({ preset }: { preset: LspPreset }) {
             onClick={checkAgain}
             disabled={checking}
           >
-            {checking ? "Checking..." : "Check again"}
+            {checking ? "正在检查" : "重新检查"}
           </button>
         </div>
       </PopoverContent>
@@ -290,8 +286,8 @@ function ActivePill({
             indexing
               ? "项目正在初始化索引"
               : starting
-                ? "Language server starting"
-                : "Language server active"
+                ? "语言服务启动中"
+                : "语言服务运行中"
           }
         >
           {starting ? (
@@ -315,16 +311,12 @@ function ActivePill({
         className="w-64 max-w-[calc(100vw-24px)] p-3 text-xs [&_button]:cursor-pointer"
       >
         <div className="mb-1 font-medium text-foreground">
-          {preset.name} language server
+          {preset.name} 语言服务
         </div>
         <p className="mb-2 text-muted-foreground">
           <code className="text-foreground">{preset.command}</code>{" "}
-          {indexing
-            ? "正在初始化项目索引"
-            : starting
-              ? "is starting"
-              : "is running"}{" "}
-          for this workspace.
+          {indexing ? "正在初始化项目索引" : starting ? "正在启动" : "正在运行"}
+          ，仅用于此项目。
         </p>
         <div className="flex items-center gap-1.5">
           <button
@@ -334,7 +326,7 @@ function ActivePill({
             onClick={() => void run(() => restartPresetSessions(preset.id))}
           >
             <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
-            Restart
+            重启
           </button>
           <button
             type="button"
@@ -344,7 +336,7 @@ function ActivePill({
               void run(() => setLspActivation(preset.id, "dismissed"))
             }
           >
-            Disable
+            停用
           </button>
         </div>
       </PopoverContent>

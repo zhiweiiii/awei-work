@@ -188,6 +188,7 @@ export function SessionHistoryMenu({ cwd, onRun, onRunAgy, onOpenDsh }: Props) {
             {newConversationAgents.map((agent) => (
               <DropdownMenuItem
                 key={agent}
+                className="py-1.5 text-[12.5px]"
                 disabled={!launch[agent]}
                 onSelect={() => launch[agent]?.()}
                 title={
@@ -238,7 +239,7 @@ export function SessionHistoryMenu({ cwd, onRun, onRunAgy, onOpenDsh }: Props) {
                   : !onRun
             }
             onSelect={() => resume(session)}
-            className="flex flex-col items-start gap-0.5 py-1.5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
+            className="flex flex-col items-start gap-0.5 py-1.5 animate-in fade-in slide-in-from-bottom-1 duration-150"
           >
             <span className="w-full truncate text-[11.5px]">
               {session.title}

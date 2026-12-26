@@ -588,14 +588,9 @@ body {
   padding: 0 32px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .menu-btn { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
-  .send-btn { transition: background-color 160ms ease-out; }
-}
+.menu-btn { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+.send-btn { transition: background-color 160ms ease-out; }
 
-@media (prefers-reduced-motion: reduce) {
-  .agents *, .thinking::before, .menu-btn::after, .attach-busy::after { animation: none !important; }
-}
 
 /* ── Toast ───────────────────────────────────────────────────────────── */
 .toast {

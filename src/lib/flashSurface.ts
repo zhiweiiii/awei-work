@@ -1,8 +1,7 @@
 const active = new WeakMap<HTMLElement, Animation>();
 
 export function flashSurface(element: HTMLElement | null | undefined) {
-  if (!element || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-    return;
+  if (!element) return;
   active.get(element)?.cancel();
   const resting = getComputedStyle(element).boxShadow;
   const animation = element.animate(

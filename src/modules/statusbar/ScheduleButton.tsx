@@ -313,7 +313,7 @@ export function ScheduleButton({ leafId }: Props) {
                             size={11}
                             strokeWidth={2}
                             className={cn(
-                              "shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150",
+                              "shrink-0 text-muted-foreground transition-transform duration-150",
                               expanded && "rotate-90",
                             )}
                           />
@@ -357,7 +357,7 @@ export function ScheduleButton({ leafId }: Props) {
 
                       <div
                         className={cn(
-                          "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-150",
+                          "grid transition-[grid-template-rows,opacity] duration-150",
                           expanded
                             ? "grid-rows-[1fr] opacity-100"
                             : "grid-rows-[0fr] opacity-0",

@@ -51,6 +51,7 @@ type Props = {
    */
   activeOwnerTabId?: number | null;
   onSelect: (id: number) => void;
+  onOpenFolder: () => void;
   onNew: () => void;
   onNewBlock: () => void;
   onNewPrivate: () => void;
@@ -70,6 +71,7 @@ export function TabBar({
   activeId,
   activeOwnerTabId,
   onSelect,
+  onOpenFolder,
   onNew,
   onNewBlock,
   onNewPrivate,
@@ -90,11 +92,7 @@ export function TabBar({
   useLayoutEffect(() => {
     const leftById = beforeDrop.current;
     beforeDrop.current = null;
-    if (
-      !leftById ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
+    if (!leftById) return;
     const previousIds = [...leftById.keys()];
     const reordered = tabs
       .filter((tab) => leftById.has(tab.id))
@@ -478,11 +476,11 @@ export function TabBar({
                     isNew && "terax-tab-in",
                     isActive
                       ? cn(
-                          "bg-foreground/[0.10] text-foreground shadow-sm ring-1 ring-inset ring-foreground/[0.12] data-active:bg-foreground/[0.10] dark:text-foreground dark:data-active:bg-foreground/[0.10]",
+                          "bg-background text-foreground shadow-sm ring-1 ring-inset ring-foreground/[0.08] data-active:bg-background dark:text-foreground dark:data-active:bg-background",
                           "flex-none",
                           compact ? "ps-2! pe-1!" : "ps-2.5! pe-1.5!",
                         )
-                      : "flex-initial bg-foreground/[0.05] px-1.5! text-muted-foreground ring-1 ring-inset ring-foreground/[0.05] hover:bg-foreground/[0.09] hover:text-foreground/90 data-active:bg-foreground/[0.05] dark:text-muted-foreground dark:data-active:bg-foreground/[0.05]",
+                      : "flex-initial bg-foreground/[0.05] px-1.5! text-muted-foreground hover:bg-foreground/[0.09] hover:text-foreground/90 data-active:bg-foreground/[0.05] dark:text-muted-foreground dark:data-active:bg-foreground/[0.05]",
                     draggingId === t.id && "opacity-50",
                     onReorder && "touch-none",
                   )}
@@ -559,7 +557,7 @@ export function TabBar({
                         size={13}
                         strokeWidth={1.75}
                       />
-                      <span className="flex-1">Rename</span>
+                      <span className="flex-1">重命名</span>
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem
@@ -593,6 +591,7 @@ export function TabBar({
       </div>
       <div className="shrink-0">
         <NewTabMenu
+          onOpenFolder={onOpenFolder}
           onNew={onNew}
           onNewBlock={onNewBlock}
           onNewPrivate={onNewPrivate}
@@ -779,7 +778,7 @@ function TabRenameInput({
     <input
       ref={ref}
       defaultValue={initial}
-      aria-label="Rename tab"
+      aria-label="重命名项目"
       className={cn(
         "w-28 min-w-0 rounded-sm bg-background px-1 text-xs text-foreground",
         "outline-none ring-1 ring-border focus:ring-ring",

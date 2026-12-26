@@ -31,7 +31,7 @@ export function MarkdownViewToggle({
             "cursor-not-allowed opacity-40 hover:text-muted-foreground",
         )}
       >
-        Rendered
+        预览
       </button>
       <button
         type="button"
@@ -43,7 +43,7 @@ export function MarkdownViewToggle({
             : "text-muted-foreground hover:text-foreground",
         )}
       >
-        Raw
+        源码
       </button>
     </div>
   );

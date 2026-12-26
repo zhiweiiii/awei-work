@@ -62,7 +62,7 @@ function normalizeError(error: unknown): string {
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string") return message;
   }
-  return "Unknown error";
+  return "未知错误";
 }
 
 function relativeDate(secs: number): string {
@@ -220,7 +220,7 @@ export function FileHistoryDialog({
         await navigator.clipboard.writeText(sha);
         if (current() && requestIdRef.current === requestId) setCopiedSha(sha);
       } catch (error) {
-        errorToast("Could not copy commit SHA", error);
+        errorToast("复制提交号失败", error);
       }
     },
     [current],
@@ -304,7 +304,7 @@ export function FileHistoryDialog({
                         <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-tight text-foreground/95">
                           {commit.subject || (
                             <span className="text-muted-foreground">
-                              (no subject)
+                              （无提交说明）
                             </span>
                           )}
                         </span>
@@ -312,7 +312,7 @@ export function FileHistoryDialog({
                           className="max-w-24 shrink-0 truncate text-[10.5px] text-muted-foreground/80"
                           title={commit.authorEmail || commit.author}
                         >
-                          {commit.author || "Unknown"}
+                          {commit.author || "未知"}
                         </span>
                         <span className="shrink-0 text-[10.5px] tabular-nums text-muted-foreground/70">
                           {relativeDate(commit.timestampSecs)}
@@ -334,7 +334,7 @@ export function FileHistoryDialog({
                           size={10}
                           strokeWidth={1.9}
                         />
-                        {copiedSha === commit.sha ? "已复制" : "SHA"}
+                        {copiedSha === commit.sha ? "已复制" : "提交号"}
                       </button>
                     </div>
                     {expanded ? (

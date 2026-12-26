@@ -27,9 +27,7 @@ async function spillImage(blob: Blob): Promise<string | null> {
     });
   } catch (error) {
     console.error("[awei-work] could not save pasted image:", error);
-    toast.error(
-      typeof error === "string" ? error : "Could not save the pasted image",
-    );
+    toast.error(typeof error === "string" ? error : "保存粘贴的图片失败");
     return null;
   }
 }
@@ -52,8 +50,8 @@ export async function clipboardAttachmentPaths(): Promise<string[] | null> {
     if (filePaths.length > 0) {
       toast.success(
         filePaths.length === 1
-          ? "Pasted 1 file path"
-          : `Pasted ${filePaths.length} file paths`,
+          ? "已粘贴 1 个文件路径"
+          : `已粘贴 ${filePaths.length} 个文件路径`,
       );
       return filePaths;
     }
@@ -88,8 +86,8 @@ export async function clipboardAttachmentPaths(): Promise<string[] | null> {
   if (paths.length === 0) return null;
   toast.success(
     paths.length === 1
-      ? "Pasted screenshot as a file path"
-      : `Pasted ${paths.length} images as file paths`,
+      ? "已粘贴截图路径"
+      : `已粘贴 ${paths.length} 张图片的路径`,
   );
   return paths;
 }

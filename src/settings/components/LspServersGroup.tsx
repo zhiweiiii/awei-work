@@ -100,7 +100,7 @@ function ServerRow({
     try {
       await work();
     } catch (error) {
-      errorToast("Could not update language server", error);
+      errorToast("更新语言服务失败", error);
     } finally {
       busyRef.current = false;
       if (mountedRef.current) setBusy(false);
@@ -109,7 +109,7 @@ function ServerRow({
 
   useEffect(() => {
     void detectBinary(server.command).catch((error) =>
-      errorToast("Could not detect language server", error),
+      errorToast("检测语言服务失败", error),
     );
   }, [server.command]);
 
@@ -293,7 +293,7 @@ function AddCustomServerDialog() {
       setLanguageId("");
       setRootMarkers("");
     } catch (error) {
-      errorToast("Could not add language server", error);
+      errorToast("添加语言服务失败", error);
     } finally {
       busyRef.current = false;
       if (mountedRef.current) setSaving(false);

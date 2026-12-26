@@ -42,82 +42,86 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    --color-chrome: var(--chrome);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+    /* The stock controls ask for 2xl-4xl; keep them crisp at desktop density. */
+    --radius-2xl: calc(var(--radius) * 0.8);
+    --radius-3xl: calc(var(--radius) * 0.9);
+    --radius-4xl: calc(var(--radius) * 0.9);
 }
 
 :root {
     --background: oklch(1 0 0);
-    --foreground: oklch(0.148 0.004 228.8);
+    --chrome: color-mix(in oklab, var(--card), var(--foreground) 4%);
+    --foreground: oklch(0.21 0.012 264);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.148 0.004 228.8);
+    --card-foreground: oklch(0.21 0.012 264);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.148 0.004 228.8);
-    --primary: oklch(0.218 0.008 223.9);
-    --primary-foreground: oklch(0.987 0.002 197.1);
-    --secondary: oklch(0.963 0.002 197.1);
-    --secondary-foreground: oklch(0.218 0.008 223.9);
-    --muted: oklch(0.963 0.002 197.1);
-    --muted-foreground: oklch(0.56 0.021 213.5);
-    --accent: oklch(0.963 0.002 197.1);
-    --accent-foreground: oklch(0.218 0.008 223.9);
+    --popover-foreground: oklch(0.21 0.012 264);
+    --primary: oklch(0.55 0.19 258);
+    --primary-foreground: oklch(0.99 0.002 264);
+    --secondary: oklch(0.962 0.004 264);
+    --secondary-foreground: oklch(0.21 0.012 264);
+    --muted: oklch(0.962 0.004 264);
+    --muted-foreground: oklch(0.52 0.016 264);
+    --accent: oklch(0.95 0.006 264);
+    --accent-foreground: oklch(0.21 0.012 264);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.925 0.005 214.3);
-    --input: oklch(0.925 0.005 214.3);
-    --ring: oklch(0.723 0.014 214.4);
-    --chart-1: oklch(0.872 0.007 219.6);
-    --chart-2: oklch(0.56 0.021 213.5);
-    --chart-3: oklch(0.45 0.017 213.2);
-    --chart-4: oklch(0.378 0.015 216);
-    --chart-5: oklch(0.275 0.011 216.9);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.987 0.002 197.1);
-    --sidebar-foreground: oklch(0.148 0.004 228.8);
-    --sidebar-primary: oklch(0.218 0.008 223.9);
-    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-accent: oklch(0.963 0.002 197.1);
-    --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
-    --sidebar-border: oklch(0.925 0.005 214.3);
-    --sidebar-ring: oklch(0.723 0.014 214.4);
+    --border: oklch(0.915 0.005 264);
+    --input: oklch(0.915 0.005 264);
+    --ring: oklch(0.62 0.16 258);
+    --chart-1: oklch(0.61 0.185 258);
+    --chart-2: oklch(0.68 0.14 165);
+    --chart-3: oklch(0.75 0.15 75);
+    --chart-4: oklch(0.63 0.2 25);
+    --chart-5: oklch(0.62 0.18 300);
+    --radius: 0.5625rem;
+    --sidebar: oklch(0.985 0.002 264);
+    --sidebar-foreground: oklch(0.21 0.012 264);
+    --sidebar-primary: oklch(0.55 0.19 258);
+    --sidebar-primary-foreground: oklch(0.99 0.002 264);
+    --sidebar-accent: oklch(0.95 0.006 264);
+    --sidebar-accent-foreground: oklch(0.21 0.012 264);
+    --sidebar-border: oklch(0.915 0.005 264);
+    --sidebar-ring: oklch(0.62 0.16 258);
 }
 
 .dark {
-    --background: oklch(0.148 0.004 228.8);
-    --foreground: oklch(0.987 0.002 197.1);
-    --card: oklch(0.218 0.008 223.9);
-    --card-foreground: oklch(0.987 0.002 197.1);
-    --popover: oklch(0.218 0.008 223.9);
-    --popover-foreground: oklch(0.987 0.002 197.1);
-    --primary: oklch(0.925 0.005 214.3);
-    --primary-foreground: oklch(0.218 0.008 223.9);
-    --secondary: oklch(0.275 0.011 216.9);
-    --secondary-foreground: oklch(0.987 0.002 197.1);
-    --muted: oklch(0.275 0.011 216.9);
-    --muted-foreground: oklch(0.723 0.014 214.4);
-    --accent: oklch(0.275 0.011 216.9);
-    --accent-foreground: oklch(0.987 0.002 197.1);
+    --background: oklch(0.165 0.006 264);
+    --chrome: var(--card);
+    --foreground: oklch(0.95 0.004 264);
+    --card: oklch(0.208 0.008 264);
+    --card-foreground: oklch(0.95 0.004 264);
+    --popover: oklch(0.232 0.009 264);
+    --popover-foreground: oklch(0.95 0.004 264);
+    --primary: oklch(0.61 0.185 258);
+    --primary-foreground: oklch(0.99 0.002 264);
+    --secondary: oklch(0.275 0.01 264);
+    --secondary-foreground: oklch(0.95 0.004 264);
+    --muted: oklch(0.275 0.01 264);
+    --muted-foreground: oklch(0.71 0.013 264);
+    --accent: oklch(0.29 0.011 264);
+    --accent-foreground: oklch(0.95 0.004 264);
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.56 0.021 213.5);
-    --chart-1: oklch(0.872 0.007 219.6);
-    --chart-2: oklch(0.56 0.021 213.5);
-    --chart-3: oklch(0.45 0.017 213.2);
-    --chart-4: oklch(0.378 0.015 216);
-    --chart-5: oklch(0.275 0.011 216.9);
-    --sidebar: oklch(0.218 0.008 223.9);
-    --sidebar-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-accent: oklch(0.275 0.011 216.9);
-    --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
+    --ring: oklch(0.62 0.16 258);
+    --chart-1: oklch(0.61 0.185 258);
+    --chart-2: oklch(0.68 0.14 165);
+    --chart-3: oklch(0.75 0.15 75);
+    --chart-4: oklch(0.63 0.2 25);
+    --chart-5: oklch(0.62 0.18 300);
+    --sidebar: oklch(0.208 0.008 264);
+    --sidebar-foreground: oklch(0.95 0.004 264);
+    --sidebar-primary: oklch(0.61 0.185 258);
+    --sidebar-primary-foreground: oklch(0.99 0.002 264);
+    --sidebar-accent: oklch(0.29 0.011 264);
+    --sidebar-accent-foreground: oklch(0.95 0.004 264);
     --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.56 0.021 213.5);
+    --sidebar-ring: oklch(0.62 0.16 258);
 }
 
 @layer base {
@@ -220,15 +224,34 @@ html[data-chrome="borderless"] #settings-root {
   opacity: 1 !important;
   pointer-events: auto !important;
 }
+/* The thumb is painted by ::before so it can collapse to nothing when it fills
+ * the track, meaning there is no history to scroll. */
+@property --terax-track {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical {
+  container-type: size;
+}
 .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  --terax-track: 100cqh;
+  container-type: size;
   min-height: 32px;
+  background: transparent !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: clamp(0px, (var(--terax-track) - 100cqh) * 1000, 100cqh);
   margin: 0 2px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--muted-foreground) 46%, transparent) !important;
+  background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
 }
-.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover,
-.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active {
-  background: color-mix(in srgb, var(--foreground) 58%, transparent) !important;
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover::before,
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active::before {
+  background: color-mix(in srgb, var(--foreground) 58%, transparent);
 }
 [data-terax-alt-screen="true"] .xterm-scrollable-element > .scrollbar.vertical {
   display: none !important;
@@ -311,7 +334,7 @@ html *::-webkit-scrollbar {
   display: none;
 }
 
-/* Motion tokens. Reduced-motion zeroes the durations as a global snap. */
+/* Motion tokens. */
 :root {
   --dur-fast: 160ms;
   --dur-base: 240ms;
@@ -334,25 +357,129 @@ html *::-webkit-scrollbar {
   animation: terax-panel-in var(--dur-fast) var(--ease-soft);
 }
 
+@keyframes terax-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.terax-surface-in {
+  animation: terax-surface-in var(--dur-fast) var(--ease-premium);
+}
+
+@keyframes terax-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.terax-reveal {
+  animation: terax-reveal var(--dur-fast) var(--ease-premium);
+}
+
+/* One shape for every floating surface, whichever stock component draws it. */
+[data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="context-menu-content"],
+[data-slot="context-menu-sub-content"],
+[data-slot="select-content"],
+[data-slot="popover-content"] {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 4px 10px rgb(0 0 0 / 0.08),
+    0 16px 36px rgb(0 0 0 / 0.16);
+}
+[data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="context-menu-content"],
+[data-slot="context-menu-sub-content"] {
+  padding: 4px;
+}
+[data-slot="dropdown-menu-item"],
+[data-slot="dropdown-menu-checkbox-item"],
+[data-slot="dropdown-menu-radio-item"],
+[data-slot="dropdown-menu-sub-trigger"],
+[data-slot="context-menu-item"],
+[data-slot="context-menu-checkbox-item"],
+[data-slot="context-menu-radio-item"],
+[data-slot="context-menu-sub-trigger"],
+[data-slot="select-item"] {
+  border-radius: 8px;
+  font-weight: 450;
+}
+[data-slot="dialog-content"],
+[data-slot="alert-dialog-content"] {
+  border-radius: 16px !important;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 24px 64px rgb(0 0 0 / 0.28);
+}
+[data-slot="dialog-overlay"],
+[data-slot="alert-dialog-overlay"] {
+  backdrop-filter: none;
+}
+
+.terax-palette [data-slot="command"] {
+  padding: 0;
+}
+.terax-palette [data-slot="command-input-wrapper"] {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.terax-palette [data-slot="input-group"] {
+  height: 40px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.terax-palette [data-slot="command-item"] {
+  border-radius: 8px;
+  font-weight: 450;
+}
+
+.terax-sliding-pill {
+  transition:
+    transform var(--dur-base) var(--ease-premium),
+    width var(--dur-base) var(--ease-premium),
+    opacity var(--dur-fast);
+}
+
+/* Press feedback for the window chrome only; tabs keep their drag gesture. */
+.terax-chrome-bar button:not([role="tab"]) {
+  transition:
+    background-color var(--dur-fast),
+    color var(--dur-fast),
+    scale var(--dur-fast) var(--ease-premium);
+}
+.terax-chrome-bar button:not([role="tab"]):active {
+  scale: 0.94;
+}
+
+.terax-canvas {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 3px rgb(0 0 0 / 0.08);
+}
+
 .terminal-focus-edge {
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 24%, transparent);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes terminal-focus-edge-in {
-    from { opacity: 1; }
-    to { opacity: 0; }
-  }
-  .terminal-focus-edge::after {
-    position: absolute;
-    inset: 0;
-    border: 1px solid color-mix(in oklab, var(--color-primary) 70%, transparent);
-    border-radius: inherit;
-    content: "";
-    opacity: 0;
-    animation: terminal-focus-edge-in var(--dur-base) ease-out;
-  }
+@keyframes terminal-focus-edge-in {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
+.terminal-focus-edge::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in oklab, var(--color-primary) 70%, transparent);
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  animation: terminal-focus-edge-in var(--dur-base) ease-out;
+}
+
 
 @keyframes terax-tab-in {
   from {
@@ -440,15 +567,16 @@ html *::-webkit-scrollbar {
   animation: terax-shimmer var(--shimmer-duration, 2s) linear infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-fast: 0.01ms;
-    --dur-base: 0.01ms;
-    --dur-slow: 0.01ms;
+/* Keep the subject readable in a narrow commit list: drop SHA and line counts. */
+.terax-commit-table {
+  container-type: inline-size;
+}
+@container (max-width: 760px) {
+  .terax-commit-row {
+    grid-template-columns: var(--rail) minmax(0, 1fr) 0 110px 96px !important;
   }
-  .terax-shimmer {
-    animation: none;
-    background-position: 0% center;
+  .terax-commit-row > :nth-child(2),
+  .terax-commit-row > :nth-child(7) {
+    display: none;
   }
 }
-

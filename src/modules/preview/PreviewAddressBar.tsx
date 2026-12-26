@@ -108,9 +108,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
       const next = normalizePreviewUrl(draft);
       if (!next) {
         probeRef.current = null;
-        setNotice(
-          "Enter a valid external HTTP or HTTPS URL, or pick a port preset.",
-        );
+        setNotice("请输入有效的 HTTP 或 HTTPS 地址，或选择常用端口。");
         return;
       }
       setNotice(null);
@@ -129,7 +127,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
       if (!next) {
         probeRef.current = null;
         setCheckingPort(null);
-        setNotice("Application pages cannot be previewed.");
+        setNotice("不能预览应用自身的页面。");
         return;
       }
       const ok = await probeUrl(next, controller);
@@ -137,7 +135,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
       probeRef.current = null;
       setCheckingPort(null);
       if (!ok) {
-        setNotice(`No server listening on :${port}.`);
+        setNotice(`端口 ${port} 上没有服务在运行。`);
         return;
       }
       setDraft(next);
@@ -157,7 +155,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
               setCheckingPort(null);
               onReload();
             }}
-            title="Reload"
+            title="刷新"
             className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <HugeiconsIcon
@@ -172,7 +170,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
                 type="button"
                 variant="ghost"
                 size="sm"
-                title="Common dev-server ports"
+                title="常用开发端口"
                 className="h-7 shrink-0 gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <HugeiconsIcon
@@ -180,7 +178,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
                   size={13}
                   strokeWidth={1.75}
                 />
-                <span className="hidden sm:inline">Ports</span>
+                <span className="hidden sm:inline">端口</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -245,7 +243,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
                   errorToast("打开浏览器失败", error),
                 );
             }}
-            title="Open in system browser"
+            title="在系统浏览器中打开"
             className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             disabled={!normalizePreviewUrl(url)}
           >
@@ -264,7 +262,7 @@ export const PreviewAddressBar = forwardRef<PreviewAddressBarHandle, Props>(
               onClick={() => setNotice(null)}
               className="ml-auto rounded px-1 text-[10px] opacity-80 hover:bg-accent hover:opacity-100"
             >
-              Dismiss
+              忽略
             </button>
           </div>
         ) : null}

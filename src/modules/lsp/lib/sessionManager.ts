@@ -319,7 +319,7 @@ async function createSession(
     }
     recordCrash(key);
     store.removeSession(key, preset.id);
-    toast.error(`${preset.name} language server failed to start`, {
+    toast.error(`${preset.name} 语言服务启动失败`, {
       description: String(e),
     });
     return null;
@@ -377,7 +377,7 @@ async function createSession(
   void client.initializePromise.then(() => {
     if (sessions.get(key) === managed) {
       if (!client.ready) {
-        toast.error(`${preset.name} language server failed to initialize`);
+        toast.error(`${preset.name} 语言服务初始化失败`);
         handleServerExit(key, transport);
         return;
       }
@@ -424,7 +424,7 @@ function handleServerExit(key: string, transport: TauriLspTransport): void {
       Array.from({ length: MAX_CRASHES }, () => Date.now()),
     );
     useLspRuntimeStore.getState().setFailed(managed.preset.id, info.reason);
-    toast.error(`${managed.preset.name} language server stopped`, {
+    toast.error(`${managed.preset.name} 语言服务已停止`, {
       description: info.reason,
     });
     return;
@@ -435,15 +435,15 @@ function handleServerExit(key: string, transport: TauriLspTransport): void {
       .getState()
       .setFailed(
         managed.preset.id,
-        tail ? tail.slice(-300) : "The server kept crashing.",
+        tail ? tail.slice(-300) : "语言服务反复崩溃。",
       );
-    toast.error(`${managed.preset.name} language server keeps crashing`, {
-      description: tail ? tail.slice(-300) : "Giving up for this workspace.",
+    toast.error(`${managed.preset.name} 语言服务反复崩溃`, {
+      description: tail ? tail.slice(-300) : "此项目不再自动重启。",
     });
     return;
   }
   if (tail) {
-    toast.error(`${managed.preset.name} language server exited`, {
+    toast.error(`${managed.preset.name} 语言服务已退出`, {
       description: tail.slice(-300),
     });
   }

@@ -1,6 +1,7 @@
 import { type GitRepoHead, type GitStatusSnapshot, native } from "@/lib/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
+import { recallStatus, rememberStatus, repoFromStatus } from "./statusCache";
 
 export type RepoStatusEntry = {
   repoRoot: string;
@@ -11,8 +12,23 @@ export function repoDisplayName(repoRoot: string): string {
   const parts = repoRoot.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1] : repoRoot;
 }
-const SECONDARY_REFRESH_THROTTLE_MS = 3000;
+// The recursive watch reports each repo; this sweep only covers missed events.
+const SECONDARY_REFRESH_THROTTLE_MS = 15_000;
+const SWEEP_CONCURRENCY = 4;
 type Snapshot = { scope: string; values: Record<string, GitStatusSnapshot> };
+
+async function readStatus(
+  root: string,
+): Promise<GitStatusSnapshot | undefined> {
+  try {
+    const status = await native.gitStatus(root);
+    rememberStatus(root, { repo: repoFromStatus(status), status });
+    return status;
+  } catch {
+    rememberStatus(root, null);
+    return undefined;
+  }
+}
 
 export function useRepoStatuses(
   repos: GitRepoHead[],
@@ -72,10 +88,7 @@ export function useRepoStatuses(
       )
         return;
       const request = nextRequest(repoRoot);
-      let status: GitStatusSnapshot | undefined;
-      try {
-        status = await native.gitStatus(repoRoot);
-      } catch {}
+      const status = await readStatus(repoRoot);
       if (
         !mountedRef.current ||
         contextRef.current !== context ||
@@ -101,20 +114,20 @@ export function useRepoStatuses(
       string,
       { request: number; status?: GitStatusSnapshot }
     >();
-    for (const root of context.roots) {
-      if (
-        !mountedRef.current ||
-        contextRef.current !== context ||
-        batchRef.current !== batch
-      )
-        return;
-      const request = nextRequest(root);
-      let status: GitStatusSnapshot | undefined;
-      try {
-        status = await native.gitStatus(root);
-      } catch {}
-      collected.set(root, { request, status });
-    }
+    const queue = [...context.roots];
+    const worker = async () => {
+      for (let root = queue.shift(); root; root = queue.shift()) {
+        if (
+          !mountedRef.current ||
+          contextRef.current !== context ||
+          batchRef.current !== batch
+        )
+          return;
+        const request = nextRequest(root);
+        collected.set(root, { request, status: await readStatus(root) });
+      }
+    };
+    await Promise.all(Array.from({ length: SWEEP_CONCURRENCY }, worker));
     if (
       !mountedRef.current ||
       contextRef.current !== context ||
@@ -147,6 +160,17 @@ export function useRepoStatuses(
     )
       return;
     lastAutoRef.current = { key, at: now };
+    if (previous.key !== key)
+      setOthers((current) => {
+        const values: Record<string, GitStatusSnapshot> = {};
+        for (const root of rootKey.split("\u0000")) {
+          const status =
+            (current.scope === scope ? current.values[root] : undefined) ??
+            recallStatus(root)?.status;
+          if (status) values[root] = status;
+        }
+        return { scope, values };
+      });
     void refreshAll();
     void activeStatus;
   }, [enabled, rootKey, scope, key, refreshAll, activeStatus]);

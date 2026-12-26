@@ -4,6 +4,7 @@ import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { ThemeProvider } from "@/modules/theme/ThemeProvider";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import ReactDOM from "react-dom/client";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SettingsApp } from "./SettingsApp";
 
 if (window.top !== window.self)
@@ -17,7 +18,9 @@ ReactDOM.createRoot(
   document.getElementById("settings-root") as HTMLElement,
 ).render(
   <ThemeProvider>
-    <SettingsApp />
+    <ErrorBoundary screen>
+      <SettingsApp />
+    </ErrorBoundary>
   </ThemeProvider>,
 );
 

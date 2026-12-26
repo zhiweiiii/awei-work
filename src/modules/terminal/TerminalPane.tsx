@@ -188,7 +188,7 @@ export const TerminalPane = memo(
             {findOpen ? (
               <FindBox
                 ref={findBoxRef}
-                placeholder="Find in terminal"
+                placeholder="在终端中查找"
                 matches={findDropdown}
                 onSearch={runFind}
                 onJump={jumpFind}
@@ -206,7 +206,7 @@ export const TerminalPane = memo(
         {findOpen ? (
           <FindBox
             ref={findBoxRef}
-            placeholder="Find in terminal"
+            placeholder="在终端中查找"
             matches={findDropdown}
             onSearch={runFind}
             onJump={jumpFind}

@@ -776,7 +776,7 @@ export function lspInteractions(opts: {
         preventDefault: true,
         run: (view) => {
           void formatDocumentAndWait(view).catch((error) =>
-            errorToast("Could not format document", error),
+            errorToast("格式化失败", error),
           );
           return true;
         },

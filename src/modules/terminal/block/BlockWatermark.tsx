@@ -49,12 +49,9 @@ export function BlockWatermark({ leafId, subscribe }: Props) {
         className="size-24 rounded-3xl shadow-lg shadow-black/25"
       />
       <div className="grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 text-[13px]">
-        <Hint label="Browse your command history" keys="↑" />
-        <Hint label="Autocomplete paths and commands" keys="Tab" />
-        <Hint
-          label="Switch between Shell and AI"
-          shortcut="terminal.toggleInput"
-        />
+        <Hint label="浏览命令历史" keys="↑" />
+        <Hint label="补全路径和命令" keys="Tab" />
+        <Hint label="回到输入栏" shortcut="terminal.toggleInput" />
       </div>
     </div>
   );

@@ -58,16 +58,10 @@ export function useCommitSearch(
           finish(event.data.hits ?? EMPTY_HITS, event.data.error ?? null);
         };
         worker.onerror = () =>
-          finish(
-            EMPTY_HITS,
-            "Search worker failed. Please retry or use plain text.",
-          );
+          finish(EMPTY_HITS, "搜索失败，请重试或改用普通文字。");
         timeout = setTimeout(
           () =>
-            finish(
-              EMPTY_HITS,
-              "Search expression timed out. Simplify it or use plain text.",
-            ),
+            finish(EMPTY_HITS, "正则搜索超时，请简化表达式或改用普通文字。"),
           1000,
         );
         worker.postMessage({

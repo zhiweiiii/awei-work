@@ -47,7 +47,7 @@ export function StatusBar({
   }, []);
 
   return (
-    <footer className="flex min-h-8 shrink-0 select-none flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 bg-card/60 py-0.5 pl-3 pr-4 text-[11px]">
+    <footer className="terax-chrome-bar flex min-h-9 shrink-0 select-none flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 pl-2 pr-3 text-[11px]">
       <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
         {windowBar}
       </div>
@@ -55,7 +55,10 @@ export function StatusBar({
         <LspStatusPill filePath={activeFilePath ?? null} />
         <PetToggle />
         <ClaudeUsageButton />
-        <ModelGatewayButton project={project} onChangeProjectRoutes={onChangeProjectRoutes} />
+        <ModelGatewayButton
+          project={project}
+          onChangeProjectRoutes={onChangeProjectRoutes}
+        />
         <ScheduleButton leafId={activeLeafId ?? null} />
         <WebStatusBadge />
         <span
@@ -69,7 +72,7 @@ export function StatusBar({
           size="icon"
           className="size-6 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={onOpenSettings}
-          title="Settings"
+          title="设置"
         >
           <HugeiconsIcon icon={Settings01Icon} size={13} strokeWidth={1.75} />
         </Button>

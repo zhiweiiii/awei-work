@@ -58,6 +58,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   forwardRef,
   memo,
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -165,7 +166,7 @@ function normalizeError(error: unknown): string {
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string") return message;
   }
-  return "Unknown error";
+  return "未知错误";
 }
 
 function absoluteTime(secs: number): string {
@@ -211,7 +212,7 @@ function compactDate(secs: number): string {
   const d = new Date(secs * 1000);
   const now = new Date();
   const sameYear = d.getFullYear() === now.getFullYear();
-  const month = d.toLocaleString(undefined, { month: "short" });
+  const month = d.toLocaleString("zh-CN", { month: "short" });
   const day = String(d.getDate()).padStart(2, "0");
   if (sameYear) {
     const hh = String(d.getHours()).padStart(2, "0");
@@ -603,7 +604,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
         if (filesInflightRef.current.size >= 4) {
           cache.set(sha, {
             state: "error",
-            error: "Too many file lists are loading. Please retry shortly.",
+            error: "正在加载的文件列表过多，请稍后重试。",
           });
           trimFilesCache(cache, sha);
           bumpFiles();
@@ -687,7 +688,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
       try {
         await navigator.clipboard.writeText(value);
       } catch (error) {
-        errorToast("Could not copy commit SHA", error);
+        errorToast("复制提交号失败", error);
         throw error;
       }
     }, []);
@@ -728,54 +729,55 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
             >
               {commitSearch.error ??
                 (commitSearch.loading
-                  ? "Searching commits…"
-                  : "No loaded commits match. Clear search to load more history.")}
+                  ? "正在搜索提交"
+                  : "已加载的提交中没有匹配项，清空搜索可继续加载。")}
             </div>
           ) : null}
           {loadStatus === "initial" && commits.length === 0 ? (
             <CenterPlaceholder>
               <Spinner className="size-4" />
               <span className="text-[11.5px] text-muted-foreground">
-                Loading commits…
+                正在加载提交
               </span>
             </CenterPlaceholder>
           ) : loadStatus === "error" && commits.length === 0 ? (
             <CenterPlaceholder>
-              <div className="text-[13px] font-medium">
-                Could not load history
-              </div>
+              <div className="text-[13px] font-medium">加载提交记录失败</div>
               <div className="max-w-md text-[11px] leading-relaxed text-muted-foreground">
-                {error ?? "Unknown error"}
+                {error ?? "未知错误"}
               </div>
               <Button size="sm" onClick={handleRefresh}>
-                Retry
+                重试
               </Button>
             </CenterPlaceholder>
           ) : commits.length === 0 ? (
             <CenterPlaceholder>
-              <div className="text-[13px] font-medium">No commits yet</div>
+              <div className="text-[13px] font-medium">还没有提交</div>
               <div className="max-w-md text-[11px] leading-relaxed text-muted-foreground">
                 {serverActive || activeSearch
-                  ? "No commits match the current filters."
-                  : "This branch has no commits."}
+                  ? "没有符合筛选条件的提交。"
+                  : "此分支没有提交。"}
               </div>
             </CenterPlaceholder>
           ) : (
-            <>
+            <div
+              className="terax-commit-table flex min-h-0 flex-1 flex-col"
+              style={{ "--rail": `${RAIL_RESERVED_PX + 4}px` } as CSSProperties}
+            >
               <div
-                className="grid shrink-0 items-center gap-3 border-b border-border/40 bg-card/55 pr-3 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70"
+                className="terax-commit-row grid shrink-0 items-center gap-3 border-b border-border/40 bg-card/55 pr-3 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70"
                 style={{
                   height: TABLE_HEADER_HEIGHT,
                   gridTemplateColumns: gridTemplate,
                 }}
               >
                 <div />
-                <div className="pl-px">SHA</div>
-                <div className="min-w-0">Subject</div>
+                <div className="pl-px">提交号</div>
+                <div className="min-w-0">说明</div>
                 <div />
-                <div className="ml-2">Author</div>
-                <div className="text-right">Date</div>
-                <div className="text-right">Changes</div>
+                <div className="ml-2">作者</div>
+                <div className="text-right">日期</div>
+                <div className="text-right">改动</div>
               </div>
               <div
                 ref={scrollRef}
@@ -842,29 +844,29 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
                 {loadStatus === "more" ? (
                   <div className="flex items-center justify-center gap-2 py-3 text-[11px] text-muted-foreground">
                     <Spinner className="size-3" />
-                    Loading more…
+                    正在加载更多
                   </div>
                 ) : null}
                 {endReached && !activeSearch ? (
                   <div className="py-3 text-center text-[10.5px] text-muted-foreground/65">
-                    End of history
+                    没有更多提交
                   </div>
                 ) : null}
                 {loadStatus === "error" && commits.length > 0 ? (
                   <div className="flex items-center justify-center gap-2 py-3 text-[11px] text-destructive">
-                    {error ?? "Failed to load more"}
+                    {error ?? "加载更多失败"}
                     <Button
                       size="xs"
                       variant="ghost"
                       className="h-6 cursor-pointer text-[11px]"
                       onClick={() => void loadMore()}
                     >
-                      Retry
+                      重试
                     </Button>
                   </div>
                 ) : null}
               </div>
-            </>
+            </div>
           )}
 
           <Popover
@@ -927,7 +929,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
           {findOpen ? (
             <FindBox
               ref={findBoxRef}
-              placeholder="Find in history"
+              placeholder="在提交记录中查找"
               matches={findMatches.map((c, i) => ({
                 key: c.sha,
                 line: i + 1,
@@ -1032,7 +1034,7 @@ function HistoryRepoSwitcher({
           className="max-h-72 w-72 overflow-y-auto rounded-xl border border-border/40 bg-popover/90 p-1 shadow-lg backdrop-blur-md"
         >
           <DropdownMenuLabel className="px-2 py-1.5 text-[11px] text-muted-foreground">
-            Repositories ({repos.length})
+            仓库 ({repos.length})
           </DropdownMenuLabel>
           <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
           {repos.map((repo) => {
@@ -1104,7 +1106,7 @@ const CommitRow = memo(function CommitRow({
       type="button"
       onClick={(event) => onClick(commit.sha, event)}
       className={cn(
-        "group relative grid h-full w-full cursor-pointer items-center gap-3 border-l-2 border-transparent pr-3 text-left transition-colors",
+        "terax-commit-row group relative grid h-full w-full cursor-pointer items-center gap-3 border-l-2 border-transparent pr-3 text-left transition-colors",
         isHead && "bg-primary/[0.04]",
         active ? "border-l-primary/70 bg-accent/45" : "hover:bg-accent/25",
       )}
@@ -1140,7 +1142,7 @@ const CommitRow = memo(function CommitRow({
           {commit.subject ? (
             highlight(commit.subject, matches?.subject)
           ) : (
-            <span className="text-muted-foreground">(no subject)</span>
+            <span className="text-muted-foreground">（无提交说明）</span>
           )}
         </span>
       </span>
@@ -1158,9 +1160,7 @@ const CommitRow = memo(function CommitRow({
           {initials}
         </span>
         <span className="min-w-0 truncate">
-          {commit.author
-            ? highlight(commit.author, matches?.author)
-            : "Unknown"}
+          {commit.author ? highlight(commit.author, matches?.author) : "未知"}
         </span>
       </span>
       <span className="text-right font-mono text-[10.5px] tabular-nums text-muted-foreground/75">
@@ -1170,7 +1170,7 @@ const CommitRow = memo(function CommitRow({
         {commit.filesChanged > 0 ? (
           <span
             className="inline-flex items-center gap-1 text-muted-foreground/75"
-            title={`${commit.filesChanged} ${commit.filesChanged === 1 ? "file" : "files"} changed`}
+            title={`${commit.filesChanged} 个文件有改动`}
           >
             <HugeiconsIcon
               icon={File02Icon}
@@ -1256,12 +1256,12 @@ function CommitDetail({
           </span>
           <div className="min-w-0 flex-1 text-[12.5px] font-semibold leading-snug text-foreground">
             {commit.subject || (
-              <span className="text-muted-foreground">(no subject)</span>
+              <span className="text-muted-foreground">（无提交说明）</span>
             )}
           </div>
         </div>
         <div className="mt-2 flex min-w-0 items-center gap-1.5 text-[10.5px] text-muted-foreground">
-          <span className="truncate">{commit.author || "Unknown"}</span>
+          <span className="truncate">{commit.author || "未知"}</span>
           {commit.authorEmail ? (
             <>
               <span className="text-muted-foreground/45">·</span>
@@ -1289,7 +1289,7 @@ function CommitDetail({
             }}
           >
             <HugeiconsIcon icon={Copy01Icon} size={11} strokeWidth={1.9} />
-            {copied ? "Copied" : "Copy SHA"}
+            {copied ? "已复制" : "复制提交号"}
           </Button>
           {webUrl ? (
             <Button
@@ -1298,7 +1298,7 @@ function CommitDetail({
               className="h-6 cursor-pointer gap-1.5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
               onClick={() =>
                 void openUrl(webUrl).catch((error) =>
-                  errorToast("Could not open commit URL", error),
+                  errorToast("打开提交链接失败", error),
                 )
               }
             >
@@ -1307,7 +1307,7 @@ function CommitDetail({
                 size={11}
                 strokeWidth={1.9}
               />
-              {remoteWeb ? hostLabel(remoteWeb) : "View commit"}
+              {remoteWeb ? hostLabel(remoteWeb) : "查看提交"}
             </Button>
           ) : null}
         </div>
@@ -1377,7 +1377,7 @@ function ContainedBranches({
             expanded && "rotate-180",
           )}
         />
-        Included branches
+        包含此提交的分支
         {!loading && !error && branches.length > 0 ? (
           <span className="rounded-sm bg-muted/55 px-1 py-px text-[9.5px] tabular-nums text-muted-foreground/85">
             {branches.length}
@@ -1388,23 +1388,23 @@ function ContainedBranches({
         loading ? (
           <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
             <Spinner className="size-3" />
-            Loading branches…
+            正在加载分支
           </div>
         ) : error ? (
           <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-destructive">
-            <span>Could not load branches</span>
+            <span>加载分支失败</span>
             <Button
               size="xs"
               variant="ghost"
               className="h-5 cursor-pointer text-[10.5px]"
               onClick={retry}
             >
-              Retry
+              重试
             </Button>
           </div>
         ) : branches.length === 0 ? (
           <div className="mt-1.5 text-[11px] text-muted-foreground">
-            No branches contain this commit.
+            没有分支包含此提交。
           </div>
         ) : (
           <div className="mt-1.5 flex max-h-28 flex-wrap gap-1 overflow-y-auto pb-0.5">
@@ -1448,7 +1448,7 @@ function CommitFiles({
     return (
       <div className="flex items-center gap-2 px-3 py-3 text-[11px] text-muted-foreground">
         <Spinner className="size-3" />
-        Loading files…
+        正在加载文件
       </div>
     );
   }
@@ -1462,7 +1462,7 @@ function CommitFiles({
           className="h-6 cursor-pointer text-[11px]"
           onClick={onRetry}
         >
-          Retry
+          重试
         </Button>
       </div>
     );
@@ -1470,14 +1470,14 @@ function CommitFiles({
   if (filesEntry.files.length === 0) {
     return (
       <div className="px-3 py-3 text-[11px] text-muted-foreground">
-        No file changes.
+        没有文件改动。
       </div>
     );
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/85">
-        <span>Files</span>
+        <span>文件</span>
         <span className="rounded-sm bg-muted/55 px-1 py-px text-[9.5px] tabular-nums text-muted-foreground/85 normal-case tracking-normal">
           {filesEntry.files.length}
         </span>
@@ -1531,7 +1531,7 @@ const FileRow = memo(function FileRow({
       </div>
       <div className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums">
         {file.isBinary ? (
-          <span className="text-muted-foreground/70">binary</span>
+          <span className="text-muted-foreground/70">二进制</span>
         ) : (
           <>
             {file.added > 0 ? (

@@ -155,7 +155,7 @@ function normalizeError(error: unknown): string {
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string") return message;
   }
-  return "Unknown source control error";
+  return "未知的版本管理错误";
 }
 
 function normalizeStatusCode(status: string): string {
@@ -180,6 +180,7 @@ function normalizeStatusCode(status: string): string {
 }
 
 function statusCodeForMode(mode: DiffMode, file: GitChangedFile): string {
+  if (file.statusLabel === "Unmerged") return "!";
   if (mode === "-" && file.untracked) return "U";
   const primary = mode === "+" ? file.indexStatus : file.worktreeStatus;
   const fallback = mode === "+" ? file.worktreeStatus : file.indexStatus;
@@ -602,18 +603,18 @@ export function useSourceControlPanel(
   const pushHint = useMemo(() => {
     if (!status) return null;
     if (!status.upstream) {
-      return "Configure or publish this branch in the terminal to enable push in this iteration.";
+      return "请先在终端为此分支设置上游，再推送。";
     }
     if (status.behind > 0) {
-      return "Pull remote changes before pushing local commits.";
+      return "请先拉取远程改动再推送。";
     }
     if (status.ahead === 0) {
-      return `No local commits to push to ${status.upstream}.`;
+      return `没有要推送到 ${status.upstream} 的提交。`;
     }
-    return `Pushes to ${status.upstream}.`;
+    return `推送到 ${status.upstream}。`;
   }, [status]);
-  const stagedEmptyText = "No staged changes";
-  const unstagedEmptyText = "No unstaged changes";
+  const stagedEmptyText = "没有勾选的改动";
+  const unstagedEmptyText = "没有未勾选的改动";
 
   const cancelReconcile = useCallback(() => {
     if (reconcileTimerRef.current) {
@@ -1132,7 +1133,7 @@ export function useSourceControlPanel(
           ? [{ repoRoot: repo.repoRoot, name: repoDisplayName(repo.repoRoot) }]
           : [];
       if (!commitMessage.trim()) {
-        setActionError("Enter a commit message.");
+        setActionError("请输入提交说明。");
         setLocalActionBusy(null);
         return;
       }
@@ -1239,12 +1240,11 @@ export function useSourceControlPanel(
               if (plan.entries.length > 0) {
                 pushPreview.onPreviewPush(plan);
               } else if (plan.skipped.length > 0) {
-                pushError =
-                  "Committed, but no push plan is available. Review the skipped repositories.";
+                pushError = "已提交，但没有可推送的内容，请查看跳过的仓库。";
               }
             } catch (error) {
               ensureCurrent();
-              pushError = `Committed, but could not prepare push confirmation: ${normalizeError(error)}`;
+              pushError = `已提交，但准备推送失败：${normalizeError(error)}`;
             }
           }
           if (!pushPreview?.buildPushPlan && !multiRepo) {
@@ -1252,11 +1252,9 @@ export function useSourceControlPanel(
             ensureCurrent();
             pushed = pushResult.ok;
             if (!pushResult.ok)
-              pushError =
-                pushResult.error ?? "Commit completed, but push did not run";
+              pushError = pushResult.error ?? "已提交，但没有推送";
           } else if (!pushPreview?.buildPushPlan) {
-            pushError =
-              "Committed, but batch push confirmation is unavailable. Review a new push plan.";
+            pushError = "已提交，但无法确认批量推送，请重新查看推送内容。";
           }
         }
         if (failed.length === 0) {
@@ -1269,14 +1267,14 @@ export function useSourceControlPanel(
         if (done.length > 0) {
           const base =
             targets.length === 1
-              ? `Committed ${done[0]}`
-              : `Committed ${done.length}/${targets.length} repos: ${done.join(", ")}`;
+              ? `已提交 ${done[0]}`
+              : `已提交 ${done.length}/${targets.length} 个仓库：${done.join("、")}`;
           const message = base;
           setActionMessage(
             andPush && pushed
-              ? `${message} and pushed${
+              ? `${message}，已推送${
                   summary.status?.upstream
-                    ? ` to ${summary.status.upstream}`
+                    ? `到 ${summary.status.upstream}`
                     : ""
                 }`
               : message,
@@ -1409,7 +1407,7 @@ export function useSourceControlPanel(
       invalidateRepoDiffs(rewordTarget);
       setRewordOpen(false);
       setRewordMessage("");
-      setActionMessage("Reworded the commit message");
+      setActionMessage("已修改提交说明");
       await summary.refresh({ remote: "never" });
       if (multiRepo) await refreshOtherRepos();
     } catch (error) {
@@ -1437,7 +1435,7 @@ export function useSourceControlPanel(
       ensureCurrent();
       if (!result.ok) throw new Error(result.error ?? "Push did not run");
       setActionMessage(
-        status?.upstream ? `Pushed to ${status.upstream}` : "Push completed",
+        status?.upstream ? `已推送到 ${status.upstream}` : "推送完成",
       );
     });
   }, [repo, status?.upstream, summary, runAction]);
@@ -1454,9 +1452,7 @@ export function useSourceControlPanel(
     return {
       scope: "all",
       count: pendingDiscard.entries.length,
-      label: `${pendingDiscard.entries.length} unstaged ${
-        pendingDiscard.entries.length === 1 ? "file" : "files"
-      }`,
+      label: `${pendingDiscard.entries.length} 个未勾选文件的修改`,
     };
   }, [pendingDiscard]);
 

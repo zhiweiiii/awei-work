@@ -1,4 +1,4 @@
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 import { WindowControls } from "@/components/WindowControls";
 import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import type { SettingsTab } from "@/modules/settings/openSettingsWindow";
@@ -89,9 +89,7 @@ export function SettingsApp() {
   const ActiveSection = TABS.find((t) => t.id === active)?.component;
 
   useEffect(() => {
-    void init().catch((error) =>
-      errorToast("Could not load preferences", error),
-    );
+    void init().catch((error) => errorToast("加载设置失败", error));
   }, [init]);
 
   useEffect(() => {
@@ -108,9 +106,7 @@ export function SettingsApp() {
         if (alive) cleanup = unlisten;
         else unlisten();
       })
-      .catch((error) =>
-        errorToast("Could not listen for settings navigation", error),
-      );
+      .catch((error) => errorToast("监听设置跳转失败", error));
     return () => {
       alive = false;
       cleanup?.();
@@ -118,39 +114,57 @@ export function SettingsApp() {
   }, []);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
-      <header
+    <div className="flex h-screen overflow-hidden bg-chrome text-foreground">
+      <nav
         data-tauri-drag-region
-        className="flex h-11 shrink-0 select-none items-center border-b border-border/60 bg-card/60 pr-0 pl-3"
+        aria-label="设置分类"
+        className="flex w-44 shrink-0 select-none flex-col gap-0.5 p-2"
       >
-        <Tabs
-          value={active}
-          onValueChange={(v) => setActive(v as SettingsTab)}
-          orientation="horizontal"
-          className="flex-1 items-center"
+        <h1
           data-tauri-drag-region
+          className="flex h-9 items-center px-2.5 text-[13px] font-semibold"
         >
-          <TabsList className="mx-auto h-7 bg-muted/40 px-2">
-            {TABS.map((t) => (
-              <TabsTrigger
-                key={t.id}
-                value={t.id}
-                className="h-6 gap-1.5 px-2.5 text-[11.5px]"
-              >
-                <HugeiconsIcon icon={t.icon} size={12} strokeWidth={1.75} />
-                <span>{t.label}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        {USE_CUSTOM_WINDOW_CONTROLS && <WindowControls closeOnly />}
-      </header>
-
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pt-6 pb-7 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="mx-auto w-full max-w-160">
-          {ActiveSection && <ActiveSection />}
-        </div>
-      </main>
+          设置
+        </h1>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-current={active === t.id ? "page" : undefined}
+            onClick={() => setActive(t.id)}
+            className={cn(
+              "flex h-8 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+              active === t.id
+                ? "bg-foreground/[0.08] font-medium text-foreground"
+                : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
+            )}
+          >
+            <HugeiconsIcon
+              icon={t.icon}
+              size={15}
+              strokeWidth={1.75}
+              className={active === t.id ? "text-primary" : undefined}
+            />
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      <div className="flex min-w-0 flex-1 flex-col pr-1.5 pb-1.5">
+        <header
+          data-tauri-drag-region
+          className="flex h-9 shrink-0 select-none items-center justify-end"
+        >
+          {USE_CUSTOM_WINDOW_CONTROLS && <WindowControls closeOnly />}
+        </header>
+        <main className="terax-canvas min-h-0 flex-1 overflow-y-auto rounded-xl bg-background px-8 pt-6 pb-8 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div
+            key={active}
+            className="terax-surface-in mx-auto w-full max-w-160"
+          >
+            {ActiveSection && <ActiveSection />}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

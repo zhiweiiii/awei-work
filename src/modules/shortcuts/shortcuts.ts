@@ -193,7 +193,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   {
     id: "terminal.toggleInput",
-    label: "切换 Shell / AI 输入",
+    label: "聚焦分块终端输入栏",
     group: "Terminal",
     defaultBindings: [{ [MOD_PROP]: true, key: "u" }],
   },

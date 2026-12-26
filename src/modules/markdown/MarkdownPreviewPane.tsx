@@ -162,7 +162,7 @@ export const MarkdownPreviewPane = forwardRef<MarkdownPreviewPaneHandle, Props>(
     return (
       <div
         className={cn(
-          "relative flex h-full w-full flex-col overflow-hidden rounded-md border border-border/60 bg-background",
+          "relative flex h-full w-full flex-col overflow-hidden bg-background",
           !visible && "pointer-events-none",
         )}
       >
@@ -170,21 +170,21 @@ export const MarkdownPreviewPane = forwardRef<MarkdownPreviewPaneHandle, Props>(
         <div className="markdown-preview relative min-h-0 flex-1 overflow-auto">
           <div className="px-8 py-6" ref={contentRef}>
             {status.status === "loading" && (
-              <p className="text-[12px] text-muted-foreground">Loading…</p>
+              <p className="text-[12px] text-muted-foreground">正在加载</p>
             )}
             {status.status === "error" && (
               <p className="text-[12px] text-destructive">
-                Failed to read file: {status.message}
+                读取文件失败： {status.message}
               </p>
             )}
             {status.status === "binary" && (
               <p className="text-[12px] text-muted-foreground">
-                Binary file cannot render as markdown.
+                二进制文件无法按 Markdown 显示。
               </p>
             )}
             {status.status === "toolarge" && (
               <p className="text-[12px] text-muted-foreground">
-                File is {status.size} bytes; limit {status.limit}.
+                文件大小 {status.size} 字节，上限 {status.limit}。
               </p>
             )}
             {status.status === "ready" && (
@@ -203,7 +203,7 @@ export const MarkdownPreviewPane = forwardRef<MarkdownPreviewPaneHandle, Props>(
         {findOpen ? (
           <FindBox
             ref={findBoxRef}
-            placeholder="Find in preview"
+            placeholder="在预览中查找"
             matches={findDropdown}
             onSearch={runFind}
             onJump={jumpFind}

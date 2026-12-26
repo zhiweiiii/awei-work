@@ -75,13 +75,13 @@ export function NewBranchDialog({
       () => {
         toast.success(
           checkout
-            ? `Created and switched to ${trimmed} in ${repoName}`
-            : `Created branch ${trimmed} in ${repoName}`,
+            ? `已在 ${repoName} 创建并切换到 ${trimmed}`
+            : `已在 ${repoName} 创建分支 ${trimmed}`,
         );
         onOpenChange(false);
         onCreated(checkout);
       },
-      `Could not create branch in ${repoName}`,
+      `在 ${repoName} 创建分支失败`,
     );
   };
 

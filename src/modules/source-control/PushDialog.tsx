@@ -50,12 +50,12 @@ function PushCommitDiff({ diff }: { diff: PushPlanCommitDiff }) {
         </pre>
       ) : (
         <div className="text-[10.5px] text-muted-foreground/60">
-          Patch unavailable.
+          无法显示改动。
         </div>
       )}
       {diff.truncated ? (
         <div className="mt-0.5 text-[10px] text-muted-foreground/60">
-          Patch truncated.
+          改动过长，已截断。
         </div>
       ) : null}
     </div>
@@ -103,6 +103,8 @@ export function PushDialog({
   }, [open, plan, scopeKey]);
 
   const count = plan?.entries.length ?? 0;
+  const commitCount =
+    plan?.entries.reduce((sum, entry) => sum + entry.ahead, 0) ?? 0;
   const anyForceNeeded =
     plan?.entries.some((e) => (e.behind ?? 0) > 0) ?? false;
   const canPush = count > 0 && !running && failed.length === 0;
@@ -116,7 +118,7 @@ export function PushDialog({
         setFailed(result.failed);
         if (result.failed.length === 0) onOpenChange(false);
       },
-      "Could not push repositories",
+      "推送失败",
     );
   };
 
@@ -142,7 +144,7 @@ export function PushDialog({
         ]);
         if (remaining.length === 0) onOpenChange(false);
       },
-      "Could not force push repository",
+      "强制推送失败",
     );
   };
 
@@ -162,18 +164,20 @@ export function PushDialog({
           <DialogTitle className="flex items-center gap-1.75">
             <HugeiconsIcon icon={ArrowUp01Icon} size={15} strokeWidth={1.9} />
             {count > 0
-              ? `Push to ${count} ${count === 1 ? "repository" : "repositories"}?`
-              : "Nothing to push"}
+              ? count > 1
+                ? `推送 ${count} 个仓库的 ${commitCount} 个提交`
+                : `推送 ${commitCount} 个提交`
+              : "没有可推送的提交"}
           </DialogTitle>
           <DialogDescription>
             {count > 0
-              ? "Repositories are pushed one at a time, in this order. Expand a commit to see its patch."
-              : "No repository has local commits ready for its upstream."}
+              ? "展开提交可查看改动，确认后推送。"
+              : "没有仓库包含可推送到上游的提交。"}
           </DialogDescription>
         </DialogHeader>
 
         <div className={cn(gitDialogLayout.body, "space-y-3")}>
-          {count > 0 ? (
+          {anyForceNeeded ? (
             <div className="rounded-lg border border-border/50 bg-muted/20 px-2.5 py-2">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -188,7 +192,7 @@ export function PushDialog({
                   >
                     <Checkbox
                       id={forceId}
-                      aria-label="Force push with --force-with-lease"
+                      aria-label="使用 --force-with-lease 强制推送"
                       checked={options.force}
                       disabled={running || !anyForceNeeded}
                       onCheckedChange={(checked) =>
@@ -199,7 +203,7 @@ export function PushDialog({
                       }
                       className="size-3.5 shrink-0"
                     />
-                    Force push (--force-with-lease)
+                    强制推送（--force-with-lease）
                   </label>
                 </TooltipTrigger>
                 {!anyForceNeeded ? (
@@ -207,9 +211,7 @@ export function PushDialog({
                     side="bottom"
                     className="max-w-56 border border-border/70 bg-zinc-950 text-[10.5px] text-zinc-100"
                   >
-                    Repositories are strictly ahead of their remotes; force push
-                    has nothing to force. If a push is rejected, the progress
-                    list offers Force push.
+                    所有仓库都只是领先远程，不需要强制推送。推送被拒绝时，进度列表会提供强制推送。
                   </TooltipContent>
                 ) : null}
               </Tooltip>
@@ -238,10 +240,10 @@ export function PushDialog({
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
                     <span className="text-[10px] text-muted-foreground/70">
-                      Push to
+                      推送到
                     </span>
                     <span className="min-w-0 text-[10.5px] text-muted-foreground/60">
-                      {upstreamRemote ?? "No tracking remote"}
+                      {upstreamRemote ?? "没有跟踪的远程"}
                     </span>
                   </div>
                   <ul className="mt-1 flex flex-col gap-0.5">
@@ -268,7 +270,7 @@ export function PushDialog({
                                 "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded text-left disabled:cursor-default disabled:opacity-40",
                                 "transition-colors hover:bg-foreground/5",
                               )}
-                              title={diff ? "Show patch" : "No patch available"}
+                              title={diff ? "查看改动" : "没有可显示的改动"}
                             >
                               <HugeiconsIcon
                                 icon={ArrowUp01Icon}
@@ -294,9 +296,7 @@ export function PushDialog({
                   </ul>
                   {entry.moreCommits > 0 ? (
                     <div className="mt-1 text-[10px] text-muted-foreground/60">
-                      +{entry.moreCommits} more{" "}
-                      {entry.moreCommits === 1 ? "commit" : "commits"} pushed
-                      (patch not shown)
+                      其中 {entry.moreCommits} 个较早的提交不显示改动
                     </div>
                   ) : null}
                 </div>
@@ -305,7 +305,7 @@ export function PushDialog({
             {plan && plan.skipped.length > 0 ? (
               <div className="mt-1 rounded-lg bg-muted/40 px-2.5 py-2">
                 <div className="mb-1 text-[10.5px] font-medium text-muted-foreground">
-                  Skipped
+                  已跳过
                 </div>
                 <ul className="flex flex-col gap-0.5">
                   {plan.skipped.map((sk) => (
@@ -333,8 +333,7 @@ export function PushDialog({
               role="status"
             >
               <p className="mb-1 text-muted-foreground">
-                Some repositories were not pushed. Close and review a new plan
-                before retrying.
+                部分仓库没有推送。请关闭后重新查看推送内容再试。
               </p>
               {failed.map((item) => (
                 <div key={item.repoRoot} className="mb-1">
@@ -351,7 +350,7 @@ export function PushDialog({
                       disabled={running}
                       onClick={() => void retryWithForce(item.repoRoot)}
                     >
-                      Force push (--force-with-lease)
+                      强制推送（--force-with-lease）
                     </Button>
                   ) : null}
                 </div>
@@ -366,16 +365,16 @@ export function PushDialog({
             disabled={running}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            取消
           </Button>
           <Button disabled={!canPush} onClick={() => void confirmPush()}>
             {running ? (
               <>
                 <Spinner className="size-3" />
-                Pushing…
+                正在推送
               </>
             ) : (
-              `Push ${count}`
+              "推送"
             )}
           </Button>
         </DialogFooter>

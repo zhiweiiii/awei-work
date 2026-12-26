@@ -1537,12 +1537,12 @@ pub fn pull_advanced(
     if strategy == "ff-only" {
         return super::pull::fast_forward(&repo_root);
     }
-    let flag: Option<&str> = match strategy {
-        "merge" => None,
-        "rebase" => Some("--rebase"),
-        "ff-only" => Some("--ff-only"),
-        "squash" => Some("--squash"),
-        "no-commit" => Some("--no-commit"),
+    let flag = match strategy {
+        // Bare `git pull` refuses diverged branches unless pull.rebase is set.
+        "merge" => "--no-rebase",
+        "rebase" => "--rebase",
+        "squash" => "--squash",
+        "no-commit" => "--no-commit",
         other => {
             return Err(GitError::command(
                 "git pull",
@@ -1550,14 +1550,10 @@ pub fn pull_advanced(
             ));
         }
     };
-    let args: Vec<&str> = match flag {
-        Some(f) => vec!["pull", f],
-        None => vec!["pull"],
-    };
     let output = run_git(
         &repo_root.workspace,
         Some(&repo_root.git_path),
-        args,
+        ["pull", flag],
         MUTATION_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git pull failed")
@@ -1642,6 +1638,9 @@ pub fn push_advanced(
     }
     if tags == Some("current") {
         args.push("--follow-tags".into());
+    }
+    if upstream.is_none() {
+        args.push("--set-upstream".into());
     }
     args.push(remote.clone().into());
     if let Some(branch) = branch.as_deref() {

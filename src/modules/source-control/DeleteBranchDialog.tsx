@@ -36,13 +36,13 @@ export function DeleteBranchDialog({
       () => {
         toast.success(
           remote
-            ? `Deleted remote branch ${branch.name}`
-            : `Deleted branch ${branch.name} in ${repoName}`,
+            ? `已删除远程分支 ${branch.name}`
+            : `已删除 ${repoName} 的分支 ${branch.name}`,
         );
         onOpenChange(false);
         onDeleted();
       },
-      `Could not delete ${branch.name}`,
+      `删除 ${branch.name} 失败`,
     );
   };
 

@@ -32,17 +32,14 @@ type Props = {
 };
 
 function appCloseMessage(blocker: AppCloseBlocker): string {
-  const dirty =
-    blocker.dirtyEditors === 1
-      ? "1 file has unsaved changes"
-      : `${blocker.dirtyEditors} files have unsaved changes`;
+  const dirty = `${blocker.dirtyEditors} 个文件有未保存的修改`;
   if (blocker.dirtyEditors > 0 && blocker.busyTerminal) {
-    return `A process is still running and ${dirty}. Quitting will terminate it and discard the changes.`;
+    return `还有进程在运行，且${dirty}。退出会终止进程并丢弃修改。`;
   }
   if (blocker.dirtyEditors > 0) {
-    return `${dirty.charAt(0).toUpperCase()}${dirty.slice(1)}. Quitting will discard them.`;
+    return `${dirty}，退出后会丢失。`;
   }
-  return "A process is still running in a terminal. Quitting will terminate it.";
+  return "终端里还有进程在运行，退出后会被终止。";
 }
 
 /** Confirmation dialogs for closing dirty editors and terminals with live processes. */
@@ -72,19 +69,18 @@ export function CloseDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Group?</AlertDialogTitle>
+            <AlertDialogTitle>删除分组？</AlertDialogTitle>
             <AlertDialogDescription>
-              Deleting "{pendingGroupDelete?.name}" closes its tabs, discards
-              unsaved changes, and terminates running processes. Project files
-              on disk are not deleted.
+              删除“{pendingGroupDelete?.name}
+              ”会关闭其中的项目，丢弃未保存的修改并终止运行中的进程。磁盘上的项目文件不会删除。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={onCancelGroupDelete}>
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction onClick={onConfirmGroupDelete}>
-              Delete Anyway
+              仍然删除
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -96,21 +92,19 @@ export function CloseDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
+            <AlertDialogTitle>有未保存的修改</AlertDialogTitle>
             <AlertDialogDescription>
               {tabs.find((t) => t.id === pendingCloseTab)?.title
                 ? `"${
                     tabs.find((t) => t.id === pendingCloseTab)?.title
                   }" has unsaved changes. Close anyway?`
-                : "This file has unsaved changes. Close anyway?"}
+                : "此文件有未保存的修改，仍然关闭吗？"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={onCancelClose}>
-              Cancel
-            </AlertDialogCancel>
+            <AlertDialogCancel onClick={onCancelClose}>取消</AlertDialogCancel>
             <AlertDialogAction onClick={onConfirmClose}>
-              Close Anyway
+              仍然关闭
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -122,17 +116,17 @@ export function CloseDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Close Terminal?</AlertDialogTitle>
+            <AlertDialogTitle>关闭终端？</AlertDialogTitle>
             <AlertDialogDescription>
-              A process is running. Closing this tab will terminate it.
+              有进程正在运行，关闭后会被终止。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={onCancelTerminalClose}>
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction onClick={onConfirmTerminalClose}>
-              Close Anyway
+              仍然关闭
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -144,7 +138,7 @@ export function CloseDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
+            <AlertDialogTitle>有未保存的修改</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDeleteTabs?.length === 1
                 ? (() => {
@@ -153,17 +147,17 @@ export function CloseDialogs({
                     )?.title;
                     return title
                       ? `"${title}" has unsaved changes. The file has been deleted. Close anyway?`
-                      : "This file has unsaved changes. The file has been deleted. Close anyway?";
+                      : "此文件已被删除，且有未保存的修改，仍然关闭吗？";
                   })()
-                : `${pendingDeleteTabs?.length ?? 0} files have unsaved changes. They have been deleted. Close all anyway?`}
+                : `${pendingDeleteTabs?.length ?? 0} 个已删除的文件有未保存的修改，仍然全部关闭吗？`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={onCancelDeleteClose}>
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction onClick={onConfirmDeleteClose}>
-              Close Anyway
+              仍然关闭
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -175,17 +169,17 @@ export function CloseDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Quit awei-work?</AlertDialogTitle>
+            <AlertDialogTitle>退出 awei-work？</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingAppClose ? appCloseMessage(pendingAppClose) : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={onCancelAppClose}>
-              Cancel
+              取消
             </AlertDialogCancel>
             <AlertDialogAction onClick={onConfirmAppClose}>
-              Quit Anyway
+              仍然退出
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

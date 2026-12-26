@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   CloudDownloadIcon,
   FileDiffIcon,
+  FolderOpenIcon,
   GitCompareIcon,
   GitMergeIcon,
   MoreVerticalIcon,
@@ -36,12 +37,14 @@ export function BranchActionsMenu({
   onPull,
   onChooseTarget,
   onDiff,
+  onWorktrees,
 }: {
   currentBranch: string | null;
   busy: boolean;
   onPull: () => void;
   onChooseTarget: (action: BranchTargetAction) => void;
   onDiff: () => void;
+  onWorktrees: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -49,14 +52,14 @@ export function BranchActionsMenu({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="size-5 rounded"
+          className="size-7 cursor-pointer rounded-md text-muted-foreground"
           title="分支操作"
           disabled={busy}
         >
           {busy ? (
             <Spinner className="size-3" />
           ) : (
-            <HugeiconsIcon icon={MoreVerticalIcon} size={11} strokeWidth={2} />
+            <HugeiconsIcon icon={MoreVerticalIcon} size={14} strokeWidth={2} />
           )}
         </Button>
       </DropdownMenuTrigger>
@@ -80,7 +83,7 @@ export function BranchActionsMenu({
             strokeWidth={1.75}
             className="shrink-0 text-muted-foreground"
           />
-          拉取 (fast-forward)
+          拉取当前分支
         </DropdownMenuItem>
         {TARGET_ACTIONS.map(({ action, icon }) => (
           <DropdownMenuItem
@@ -117,6 +120,22 @@ export function BranchActionsMenu({
             className="shrink-0 text-muted-foreground"
           />
           与工作区比较
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={busy}
+          onSelect={(event) => {
+            event.preventDefault();
+            onWorktrees();
+          }}
+          className={ITEM_CLASS}
+        >
+          <HugeiconsIcon
+            icon={FolderOpenIcon}
+            size={12}
+            strokeWidth={1.75}
+            className="shrink-0 text-muted-foreground"
+          />
+          管理工作树…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

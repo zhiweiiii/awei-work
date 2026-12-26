@@ -99,7 +99,7 @@ export function RemoteManagerDialog({
         if (key.startsWith("seturl:")) setEditingUrl(null);
         retry();
       },
-      "Remote repository operation failed",
+      "远程仓库操作失败",
     );
   };
 
@@ -108,7 +108,7 @@ export function RemoteManagerDialog({
     const url = addUrl.trim();
     if (!name || !url || !repoRoot) return;
     if (/\s/.test(name)) {
-      toast.error("Remote names cannot contain whitespace");
+      toast.error("远程名称不能包含空格");
       return;
     }
     void run("add", () => onAdd(repoRoot, name, url));
@@ -146,11 +146,10 @@ export function RemoteManagerDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-1.75">
             <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.9} />
-            Remotes
+            远程仓库
           </DialogTitle>
           <DialogDescription>
-            Manage the remotes of the selected repository. Fetch and push use
-            the branch's tracking remote.
+            管理所选仓库的远程地址。获取和推送使用分支跟踪的远程。
           </DialogDescription>
         </DialogHeader>
 
@@ -158,7 +157,7 @@ export function RemoteManagerDialog({
           {loading ? (
             <div className="flex items-center gap-2 px-1 py-3 text-[11px] text-muted-foreground">
               <Spinner className="size-3" />
-              Loading remotes…
+              正在加载远程仓库
             </div>
           ) : error ? (
             <div className="px-1 py-3 text-[11px] leading-snug text-destructive">
@@ -166,7 +165,7 @@ export function RemoteManagerDialog({
             </div>
           ) : remotes.length === 0 ? (
             <div className="px-1 py-3 text-[11px] text-muted-foreground">
-              No remotes configured.
+              没有配置远程仓库。
             </div>
           ) : (
             remotes.map((remote) => {
@@ -186,7 +185,7 @@ export function RemoteManagerDialog({
                     ) : (
                       <button
                         type="button"
-                        title="Change URL"
+                        title="修改地址"
                         disabled={busy !== null}
                         onClick={() =>
                           setEditingUrl(
@@ -209,9 +208,7 @@ export function RemoteManagerDialog({
                     ) : (
                       <button
                         type="button"
-                        title={
-                          removing ? "Click again to remove" : "Remove remote"
-                        }
+                        title={removing ? "再次点击确认移除" : "移除远程仓库"}
                         disabled={busy !== null}
                         onClick={() => handleRemove(remote.name)}
                         className={cn(
@@ -239,7 +236,7 @@ export function RemoteManagerDialog({
                     <div className="mt-1.5 flex items-center gap-1.5">
                       <Input
                         disabled={operation.busy}
-                        aria-label={`URL for ${remote.name}`}
+                        aria-label={`${remote.name} 的地址`}
                         value={editingUrl?.url ?? ""}
                         onChange={(e) =>
                           setEditingUrl((current) =>
@@ -265,7 +262,7 @@ export function RemoteManagerDialog({
                         onClick={() => handleSetUrl(remote.name)}
                         disabled={operation.busy || !editingUrl?.url.trim()}
                       >
-                        Save
+                        保存
                       </Button>
                       <Button
                         size="xs"
@@ -273,7 +270,7 @@ export function RemoteManagerDialog({
                         disabled={busy !== null}
                         onClick={() => setEditingUrl(null)}
                       >
-                        Cancel
+                        取消
                       </Button>
                     </div>
                   ) : null}
@@ -285,12 +282,12 @@ export function RemoteManagerDialog({
 
         <div className="flex flex-col gap-1.5">
           <div className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground/85">
-            Add remote
+            添加远程仓库
           </div>
           <div className="flex items-center gap-1.5">
             <Input
               disabled={operation.busy || !repoRoot}
-              aria-label="Remote name"
+              aria-label="远程名称"
               value={addName}
               onChange={(e) => setAddName(e.target.value)}
               onKeyDown={(e) => {
@@ -305,7 +302,7 @@ export function RemoteManagerDialog({
             />
             <Input
               disabled={operation.busy || !repoRoot}
-              aria-label="Remote URL"
+              aria-label="远程地址"
               value={addUrl}
               onChange={(e) => setAddUrl(e.target.value)}
               onKeyDown={(e) => {
@@ -330,7 +327,7 @@ export function RemoteManagerDialog({
               ) : (
                 <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
               )}
-              Add
+              添加
             </Button>
           </div>
         </div>
@@ -341,7 +338,7 @@ export function RemoteManagerDialog({
             disabled={operation.busy}
             onClick={() => onOpenChange(false)}
           >
-            Close
+            关闭
           </Button>
           <Button
             variant="outline"
@@ -349,7 +346,7 @@ export function RemoteManagerDialog({
             onClick={retry}
           >
             <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={1.9} />
-            Refresh
+            刷新
           </Button>
         </DialogFooter>
       </DialogContent>

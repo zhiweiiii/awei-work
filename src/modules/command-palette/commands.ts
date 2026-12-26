@@ -5,6 +5,8 @@ import {
   DashboardSquare01Icon,
   FileEditIcon,
   FileSearchIcon,
+  FolderOpenIcon,
+  FullScreenIcon,
   Globe02Icon,
   IncognitoIcon,
   KeyboardIcon,
@@ -20,12 +22,13 @@ import {
 import type { PaletteItem } from "./types";
 
 export const COMMAND_GROUPS = [
-  "General",
-  "Tabs",
-  "Panes",
+  "项目",
+  "通用",
+  "新建与关闭",
+  "分屏",
   "Git",
-  "Search",
-  "View",
+  "搜索",
+  "视图",
 ] as const;
 
 export type CommandPaletteActionContext = {
@@ -45,8 +48,10 @@ export type CommandPaletteActionContext = {
   splitPaneRight: () => void;
   splitPaneDown: () => void;
   focusSearch: () => void;
-  focusExplorerSearch: () => void;
   toggleSidebar: () => void;
+  toggleZenMode: () => void;
+  openFolder: () => void;
+  projects: PaletteItem[];
   openSettings: () => void;
   openKeyboardShortcuts: () => void;
 };
@@ -64,18 +69,19 @@ export function createCommandItems(
   const onlyOneTab = ctx.tabs.length < 2;
   const noWorkspaceRoot = !ctx.explorerRoot && !ctx.home;
   const splitDisabled = !activeTerminalTab
-    ? "No terminal tab"
+    ? "当前不是终端"
     : activePaneCount >= MAX_PANES_PER_TAB
-      ? "Pane limit"
+      ? "分屏已达上限"
       : undefined;
   const closeDisabled =
-    onlyOneTab && activePaneCount < 2 ? "Last tab" : undefined;
+    onlyOneTab && activePaneCount < 2 ? "最后一个项目" : undefined;
 
   return [
+    ...ctx.projects,
     {
       id: "settings.open",
-      title: "Open settings",
-      group: "General",
+      title: "打开设置",
+      group: "通用",
       keywords: ["preferences", "config"],
       icon: Settings01Icon,
       shortcutId: "settings.open",
@@ -83,24 +89,32 @@ export function createCommandItems(
     },
     {
       id: "theme.pick",
-      title: "Change theme...",
-      group: "General",
+      title: "切换主题",
+      group: "通用",
       keywords: ["theme", "appearance", "color", "dark", "light"],
       icon: PaintBoardIcon,
       run: noop,
     },
     {
       id: "shortcuts.open",
-      title: "Keyboard shortcuts",
-      group: "General",
+      title: "快捷键",
+      group: "通用",
       keywords: ["keys", "keybindings", "settings"],
       icon: KeyboardIcon,
       run: ctx.openKeyboardShortcuts,
     },
     {
+      id: "folder.open",
+      title: "打开文件夹",
+      group: "新建与关闭",
+      keywords: ["open folder", "directory", "project"],
+      icon: FolderOpenIcon,
+      run: ctx.openFolder,
+    },
+    {
       id: "tab.new",
-      title: "New terminal",
-      group: "Tabs",
+      title: "新建终端",
+      group: "新建与关闭",
       keywords: ["shell", "terminal", "new tab"],
       icon: TerminalIcon,
       shortcutId: "tab.new",
@@ -108,16 +122,16 @@ export function createCommandItems(
     },
     {
       id: "tab.newBlock",
-      title: "New block terminal",
-      group: "Tabs",
+      title: "新建分块终端",
+      group: "新建与关闭",
       keywords: ["blocks", "warp", "command blocks", "terminal"],
       icon: DashboardSquare01Icon,
       run: ctx.openNewBlock,
     },
     {
       id: "tab.newPrivate",
-      title: "New private terminal",
-      group: "Tabs",
+      title: "新建隐私终端",
+      group: "新建与关闭",
       keywords: ["privacy", "private", "incognito", "hidden from ai"],
       icon: IncognitoIcon,
       shortcutId: "tab.newPrivate",
@@ -125,18 +139,18 @@ export function createCommandItems(
     },
     {
       id: "tab.newEditor",
-      title: "New editor tab",
-      group: "Tabs",
+      title: "新建文件",
+      group: "新建与关闭",
       keywords: ["file", "editor", "create"],
       icon: FileEditIcon,
       shortcutId: "tab.newEditor",
-      disabledReason: noWorkspaceRoot ? "No workspace root" : undefined,
+      disabledReason: noWorkspaceRoot ? "没有打开的目录" : undefined,
       run: ctx.openNewEditor,
     },
     {
       id: "tab.newPreview",
-      title: "New web preview",
-      group: "Tabs",
+      title: "新建网页预览",
+      group: "新建与关闭",
       keywords: ["browser", "web", "localhost", "preview"],
       icon: Globe02Icon,
       shortcutId: "tab.newPreview",
@@ -144,8 +158,8 @@ export function createCommandItems(
     },
     {
       id: "tab.close",
-      title: "Close tab or pane",
-      group: "Tabs",
+      title: "关闭窗口或分屏",
+      group: "新建与关闭",
       keywords: ["close", "remove", "pane"],
       icon: Cancel01Icon,
       shortcutId: "tab.close",
@@ -154,8 +168,8 @@ export function createCommandItems(
     },
     {
       id: "pane.splitRight",
-      title: "Split pane right",
-      group: "Panes",
+      title: "向右分屏",
+      group: "分屏",
       keywords: ["terminal", "pane", "split", "right", "column"],
       icon: LayoutTwoColumnIcon,
       shortcutId: "pane.splitRight",
@@ -164,8 +178,8 @@ export function createCommandItems(
     },
     {
       id: "pane.splitDown",
-      title: "Split pane down",
-      group: "Panes",
+      title: "向下分屏",
+      group: "分屏",
       keywords: ["terminal", "pane", "split", "down", "row"],
       icon: LayoutTwoRowIcon,
       shortcutId: "pane.splitDown",
@@ -174,7 +188,7 @@ export function createCommandItems(
     },
     {
       id: "git.graph",
-      title: "Open git graph",
+      title: "打开提交图",
       group: "Git",
       keywords: ["git", "graph", "history", "log", "commits"],
       icon: SourceCodeIcon,
@@ -182,7 +196,7 @@ export function createCommandItems(
     },
     {
       id: "git.source",
-      title: "Toggle source control",
+      title: "显示或隐藏版本面板",
       group: "Git",
       keywords: ["git", "source control", "changes", "staging", "diff"],
       icon: SourceCodeIcon,
@@ -191,8 +205,8 @@ export function createCommandItems(
     },
     {
       id: "search.content",
-      title: "Find content in files",
-      group: "Search",
+      title: "在文件中查找内容",
+      group: "搜索",
       keywords: ["grep", "ripgrep", "text", "contents", "search in files"],
       icon: FileSearchIcon,
       trailing: "#",
@@ -200,8 +214,8 @@ export function createCommandItems(
     },
     {
       id: "history.open",
-      title: "Search command history",
-      group: "Search",
+      title: "搜索命令历史",
+      group: "搜索",
       keywords: ["history", "shell", "rerun", "previous commands"],
       icon: TerminalIcon,
       trailing: ">",
@@ -209,32 +223,31 @@ export function createCommandItems(
     },
     {
       id: "search.focus",
-      title: "Search files in workspace",
-      group: "Search",
+      title: "搜索文件名和内容",
+      group: "搜索",
       keywords: ["find", "grep", "contents", "workspace", "global"],
       icon: Search01Icon,
-      shortcutId: "search.focus",
-      disabledReason: ctx.searchRoot ? undefined : "No workspace root",
+      shortcutId: "explorer.search",
+      disabledReason: ctx.searchRoot ? undefined : "没有打开的目录",
       run: ctx.focusSearch,
     },
     {
-      id: "explorer.search",
-      title: "Search files by name",
-      group: "Search",
-      keywords: ["explorer", "workspace", "file", "open"],
-      icon: Search01Icon,
-      shortcutId: "explorer.search",
-      disabledReason: ctx.explorerRoot ? undefined : "No workspace root",
-      run: ctx.focusExplorerSearch,
-    },
-    {
       id: "sidebar.toggle",
-      title: "Toggle file explorer",
-      group: "View",
+      title: "显示或隐藏侧栏",
+      group: "视图",
       keywords: ["sidebar", "files", "explorer"],
       icon: SidebarLeftIcon,
       shortcutId: "sidebar.toggle",
       run: ctx.toggleSidebar,
+    },
+    {
+      id: "view.zenMode",
+      title: "专注模式，隐藏顶栏和底栏",
+      group: "视图",
+      keywords: ["zen", "focus", "fullscreen"],
+      icon: FullScreenIcon,
+      shortcutId: "view.zenMode",
+      run: ctx.toggleZenMode,
     },
   ];
 }

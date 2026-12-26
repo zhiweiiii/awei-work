@@ -125,7 +125,7 @@ export async function runExternalFormatter(
 ): Promise<string | null> {
   const command = buildCommand(formatter, path, customTemplate, workspace);
   if (!command) {
-    return "No custom format command configured in Settings.";
+    return "设置中没有填写自定义格式化命令。";
   }
   try {
     const out = await invoke<CommandOutput>("shell_run_command", {
@@ -134,9 +134,9 @@ export async function runExternalFormatter(
       timeoutSecs: 20,
       workspace,
     });
-    if (out.timed_out) return `${formatter} timed out`;
+    if (out.timed_out) return `${formatter} 超时`;
     if (out.exit_code !== 0) {
-      return out.stderr.trim().slice(-300) || `${formatter} failed`;
+      return out.stderr.trim().slice(-300) || `${formatter} 失败`;
     }
     return null;
   } catch (e) {

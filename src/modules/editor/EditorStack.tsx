@@ -114,13 +114,13 @@ export function EditorStack({
             )}
             aria-hidden={!visible}
           >
-            <div className="relative h-full overflow-hidden rounded-md border border-border/60 bg-background">
+            <div className="relative h-full overflow-hidden bg-background">
               {isMarkdownPath(t.path) && (
                 <MarkdownViewToggle
                   mode="raw"
                   onChange={(mode) => onSetMarkdownView(t.id, mode)}
                   renderedDisabled={t.dirty}
-                  renderedHint="Save to preview"
+                  renderedHint="保存后预览"
                 />
               )}
               {kind ? (

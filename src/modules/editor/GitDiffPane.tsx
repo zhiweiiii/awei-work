@@ -535,7 +535,7 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
     );
 
     return (
-      <div className="flex h-full min-h-0 flex-col rounded-md border border-border/60 bg-background">
+      <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3">
           <div className="flex min-w-0 items-center gap-2">
             <Badge
@@ -546,11 +546,11 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
             </Badge>
             {isBinary ? (
               <Badge variant="secondary" className="text-[10px]">
-                Binary / patch fallback
+                二进制或补丁视图
               </Badge>
             ) : isTooLarge ? (
               <Badge variant="secondary" className="text-[10px]">
-                Large file / patch view
+                大文件补丁视图
               </Badge>
             ) : null}
             <span
@@ -665,7 +665,7 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
           {state.kind === "loading" || state.kind === "idle" ? (
             <div className="flex h-full items-center justify-center gap-2 text-[11px] text-muted-foreground">
               <Spinner className="size-3" />
-              Loading diff…
+              正在加载差异
             </div>
           ) : state.kind === "error" ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-[11.5px] text-destructive">
@@ -674,8 +674,7 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
           ) : useFallback ? (
             <ScrollArea className="h-full">
               <pre className="min-h-full whitespace-pre-wrap wrap-break-word p-4 font-mono text-[12px] leading-relaxed text-muted-foreground">
-                {fallbackPatch ||
-                  "Diff preview is not available for this file."}
+                {fallbackPatch || "此文件无法预览差异。"}
               </pre>
             </ScrollArea>
           ) : (

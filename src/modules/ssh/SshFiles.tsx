@@ -312,7 +312,7 @@ export function SshFiles({
       </div>
       {(progress || message) && (
         <div
-          className="flex items-center gap-3 border-t border-border px-3 py-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
+          className="flex items-center gap-3 border-t border-border px-3 py-2 animate-in fade-in slide-in-from-bottom-1 duration-150"
           aria-live="polite"
         >
           <div className="min-w-0 flex-1">
@@ -321,7 +321,7 @@ export function SshFiles({
               className={
                 busy || !message.startsWith("已完成")
                   ? "truncate"
-                  : "truncate text-emerald-700 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 dark:text-emerald-400"
+                  : "truncate text-emerald-700 animate-in fade-in duration-200 dark:text-emerald-400"
               }
             >
               {busy

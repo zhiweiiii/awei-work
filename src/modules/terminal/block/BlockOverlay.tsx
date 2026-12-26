@@ -83,7 +83,7 @@ function copy(text: string, message: string) {
   void navigator.clipboard
     .writeText(text)
     .then(() => toast.success(message))
-    .catch((error) => toast.error(`Could not copy block: ${String(error)}`));
+    .catch((error) => toast.error(`复制失败：${String(error)}`));
 }
 
 function sameBlock(
@@ -228,7 +228,7 @@ function Toolbar({ block, all, onSearch }: ChromeProps) {
       {!block.running && !!block.command && (
         <button
           type="button"
-          title="Run again"
+          title="重新运行"
           className="bt-btn"
           disabled={!all.promptReady}
           onClick={() => all.onRunAgain(block.command)}
@@ -246,7 +246,7 @@ function BlockMenu({ block, all, onSearch }: ChromeProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" title="Block actions" className="bt-btn">
+        <button type="button" title="命令操作" className="bt-btn">
           <HugeiconsIcon
             icon={MoreHorizontalIcon}
             size={14}
@@ -264,35 +264,35 @@ function BlockMenu({ block, all, onSearch }: ChromeProps) {
       >
         <MenuItem
           icon={Refresh01Icon}
-          label="Run again"
+          label="重新运行"
           disabled={block.running || !all.promptReady || !block.command}
           onClick={() => all.onRunAgain(block.command)}
         />
         <MenuItem
           icon={Copy01Icon}
-          label="Copy command"
+          label="复制命令"
           disabled={!block.command}
-          onClick={() => copy(block.command, "Command copied")}
+          onClick={() => copy(block.command, "已复制命令")}
         />
         <MenuItem
           icon={ComputerTerminal02Icon}
-          label="Copy output"
+          label="复制输出"
           onClick={() => {
             const o = output();
-            if (o) copy(o, "Output copied");
+            if (o) copy(o, "已复制输出");
           }}
         />
         <MenuItem
           icon={Copy01Icon}
-          label="Copy command and output"
+          label="复制命令和输出"
           onClick={() => {
             const text = `$ ${block.command}\n${output()}`;
-            copy(text, "Block copied");
+            copy(text, "已复制");
           }}
         />
         <MenuItem
           icon={Search01Icon}
-          label="Find in block"
+          label="在此段中查找"
           onClick={() => onSearch(block.id)}
         />
       </DropdownMenuContent>
@@ -362,9 +362,9 @@ function SearchBar({
       <HugeiconsIcon icon={Search01Icon} size={12} strokeWidth={1.75} />
       <input
         ref={inputRef}
-        aria-label="Find in block"
+        aria-label="在此段中查找"
         className="bt-search-input"
-        placeholder="Find in block"
+        placeholder="在此段中查找"
         onChange={(e) => run(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -381,13 +381,9 @@ function SearchBar({
       <span className="bt-search-count">
         {matches.length ? `${idx + 1}/${matches.length}` : "0"}
       </span>
-      <SearchBtn
-        title="Previous"
-        icon={ArrowUp01Icon}
-        onClick={() => nav(-1)}
-      />
-      <SearchBtn title="Next" icon={ArrowDown01Icon} onClick={() => nav(1)} />
-      <SearchBtn title="Close" icon={Cancel01Icon} onClick={onClose} />
+      <SearchBtn title="上一个" icon={ArrowUp01Icon} onClick={() => nav(-1)} />
+      <SearchBtn title="下一个" icon={ArrowDown01Icon} onClick={() => nav(1)} />
+      <SearchBtn title="关闭" icon={Cancel01Icon} onClick={onClose} />
     </div>
   );
 }

@@ -186,22 +186,22 @@ export const EditorPane = memo(
             try {
               res = await lspFormatDocument(view);
             } catch (e) {
-              toast.error("Language server format failed", {
+              toast.error("语言服务格式化失败", {
                 description: String(e),
               });
             }
             if (res === "unsupported" && !warnedNoFormatRef.current) {
               warnedNoFormatRef.current = true;
-              toast.warning("Format on save skipped", {
+              toast.warning("已跳过保存时格式化", {
                 description:
-                  "The active language server has no formatter. Pick an external one in Settings (Ruff for Python, Prettier, rustfmt, ...).",
+                  "当前语言服务不支持格式化，请在设置中选择外部格式化工具，如 Ruff、Prettier 或 rustfmt。",
               });
             }
           } else if (!warnedNoLspRef.current) {
             warnedNoLspRef.current = true;
-            toast.warning("Format on save skipped", {
+            toast.warning("已跳过保存时格式化", {
               description:
-                "No active language server for this file. Enable one in the statusbar, or pick an external formatter in Settings.",
+                "此文件没有启用语言服务。可在底栏启用，或在设置中选择外部格式化工具。",
             });
           }
         }
@@ -219,7 +219,7 @@ export const EditorPane = memo(
             targetWorkspace,
           );
           if (error) {
-            toast.error(`${formatter} format failed`, { description: error });
+            toast.error(`${formatter} 格式化失败`, { description: error });
             return false;
           } else {
             if (!stillCurrent()) return false;
@@ -562,7 +562,7 @@ export const EditorPane = memo(
     if (doc.status === "loading") {
       return (
         <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-          Loading…
+          正在加载
         </div>
       );
     }
@@ -579,11 +579,11 @@ export const EditorPane = memo(
       return (
         <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
           <div className="text-sm text-foreground">
-            {doc.status === "binary" ? "Binary file" : "File too large"}
+            {doc.status === "binary" ? "二进制文件" : "文件过大"}
           </div>
           <div className="text-xs text-muted-foreground">
             {formatBytes(doc.size)} ·{" "}
-            {canForce ? "syntax features disabled" : "preview not supported"}
+            {canForce ? "语法功能已关闭" : "不支持预览"}
           </div>
           {canForce && (
             <button
@@ -591,7 +591,7 @@ export const EditorPane = memo(
               onClick={openAnyway}
               className="mt-2 rounded-md border border-border bg-muted/60 px-3 py-1 text-xs text-foreground hover:bg-accent"
             >
-              Open anyway
+              仍然打开
             </button>
           )}
         </div>

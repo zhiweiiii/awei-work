@@ -4,6 +4,7 @@ import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
 
 // Per-project repo selections kept in memory; older projects fall off.
 const SELECTION_MEMORY_LIMIT = 16;
+const scanCache = new Map<string, { heads: GitRepoHead[]; active: string }>();
 
 type UseRepoListResult = {
   repos: GitRepoHead[];
@@ -92,6 +93,18 @@ export function useRepoList(basePath: string | null): UseRepoListResult {
               : heads[0].repoRoot;
         setActiveRepoState(keep);
       }
+      scanCache.delete(scanKey);
+      if (heads.length > 0) {
+        const remembered = selectionByPathRef.current.get(scanKey);
+        scanCache.set(scanKey, {
+          heads,
+          active: heads.some((h) => h.repoRoot === remembered)
+            ? (remembered as string)
+            : heads[0].repoRoot,
+        });
+        if (scanCache.size > SELECTION_MEMORY_LIMIT)
+          scanCache.delete(scanCache.keys().next().value as string);
+      }
     } catch (err) {
       if (
         !mountedRef.current ||
@@ -128,9 +141,13 @@ export function useRepoList(basePath: string | null): UseRepoListResult {
     if (key === lastPathRef.current) return;
     lastPathRef.current = key;
 
-    resultKeyRef.current = null;
-    setRepos([]);
-    setActiveRepoState(null);
+    // A revisited project starts from its last scan; the rescan corrects it.
+    const cached = scanCache.get(key);
+    resultKeyRef.current = cached ? key : null;
+    setRepos(cached?.heads ?? []);
+    setActiveRepoState(
+      cached ? (selectionByPathRef.current.get(key) ?? cached.active) : null,
+    );
 
     // Fire scan immediately — 500ms debounce is too slow for initial detection.
     void doScan(basePath, key);

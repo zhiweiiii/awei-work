@@ -60,7 +60,7 @@ class SwatchWidget extends WidgetType {
 
     const input = document.createElement("input");
     input.type = "color";
-    input.setAttribute("aria-label", "Choose color");
+    input.setAttribute("aria-label", "选择颜色");
     input.className = "cm-color-swatch-input";
     input.value = toHex6(this.color);
     input.addEventListener("input", () => {

@@ -94,6 +94,7 @@ export type Preferences = {
   hideGitIgnored: boolean;
   /** Let a running agent have the shortcuts it needs (Ctrl+P, Ctrl+T, …). */
   agentKeyPassthrough: boolean;
+  taskbarAlert: boolean;
   hiddenAgents: ConversationAgent[];
   /** Whether the floating pet was on screen when the app last closed. */
   petOpen: boolean;
@@ -172,6 +173,7 @@ const KEY_EDITOR_WORD_WRAP = "editorWordWrap";
 const KEY_SHOW_HIDDEN = "showHidden";
 const KEY_HIDE_GIT_IGNORED = "hideGitIgnored";
 const KEY_AGENT_KEY_PASSTHROUGH = "agentKeyPassthrough";
+const KEY_TASKBAR_ALERT = "taskbarAlert";
 const KEY_HIDDEN_AGENTS = "hiddenAgents";
 const KEY_PET_OPEN = "petOpen";
 const KEY_COMPACT_FOLDERS = "compactFolders";
@@ -243,6 +245,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showHidden: false,
   hideGitIgnored: false,
   agentKeyPassthrough: true,
+  taskbarAlert: true,
   hiddenAgents: [],
   petOpen: false,
   compactFolders: true,
@@ -368,6 +371,8 @@ export async function loadPreferences(): Promise<Preferences> {
     agentKeyPassthrough:
       get<boolean>(KEY_AGENT_KEY_PASSTHROUGH) ??
       DEFAULT_PREFERENCES.agentKeyPassthrough,
+    taskbarAlert:
+      get<boolean>(KEY_TASKBAR_ALERT) ?? DEFAULT_PREFERENCES.taskbarAlert,
     hiddenAgents:
       get<ConversationAgent[]>(KEY_HIDDEN_AGENTS) ??
       DEFAULT_PREFERENCES.hiddenAgents,
@@ -753,6 +758,10 @@ export async function setTerminalWebglEnabled(value: boolean): Promise<void> {
   await writePref(KEY_TERMINAL_WEBGL_ENABLED, value);
 }
 
+export async function setTaskbarAlert(value: boolean): Promise<void> {
+  await writePref(KEY_TASKBAR_ALERT, value);
+}
+
 export async function setTerminalCursorBlink(value: boolean): Promise<void> {
   await writePref(KEY_TERMINAL_CURSOR_BLINK, value);
 }
@@ -908,6 +917,7 @@ export async function onPreferencesChange(
     [KEY_SHOW_HIDDEN]: "showHidden",
     [KEY_HIDE_GIT_IGNORED]: "hideGitIgnored",
     [KEY_AGENT_KEY_PASSTHROUGH]: "agentKeyPassthrough",
+    [KEY_TASKBAR_ALERT]: "taskbarAlert",
     [KEY_HIDDEN_AGENTS]: "hiddenAgents",
     [KEY_PET_OPEN]: "petOpen",
     [KEY_COMPACT_FOLDERS]: "compactFolders",

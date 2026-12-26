@@ -259,7 +259,7 @@ export function useMultiRepoSourceControl(
     ): Promise<T> => {
       ensureCurrent();
       if (batchBusyRef.current || summaryBusyRef.current)
-        throw new Error("Another Git batch operation is running");
+        throw new Error("另一个 Git 批量操作正在进行");
       batchBusyRef.current = true;
       setBatchBusy(action);
       try {
@@ -274,7 +274,7 @@ export function useMultiRepoSourceControl(
     [ensureCurrent],
   );
   const {
-    repos,
+    repos: scannedRepos,
     activeRepo,
     setActiveRepo,
     scan,
@@ -285,17 +285,17 @@ export function useMultiRepoSourceControl(
   // When multi-repo: first entry whose root contains contextPath, else
   // the user-selected active repo, else the first entry.
   const effectiveRepoRoot = useMemo(() => {
-    if (!repos.length) return null;
+    if (!scannedRepos.length) return null;
     // Membership check matters on a workspace switch: activeRepo still holds
     // the previous project's selection until the scan lands, and trusting it
     // pointed the whole panel at a repo the new workspace does not contain.
-    if (activeRepo && repos.some((r) => r.repoRoot === activeRepo)) {
+    if (activeRepo && scannedRepos.some((r) => r.repoRoot === activeRepo)) {
       return activeRepo;
     }
     // Find the repo that contains the current context path.
     if (contextPath) {
       const normalized = pathIdentity(contextPath);
-      const match = repos
+      const match = scannedRepos
         .filter((r) => {
           const root = pathIdentity(r.repoRoot);
           return normalized === root || normalized.startsWith(`${root}/`);
@@ -309,11 +309,11 @@ export function useMultiRepoSourceControl(
     // its whole change area behind that — so every repo's changes disappeared.
     // Anchor on the first repo instead: the list shows them all regardless, and
     // branch/push get a target.
-    return repos[0].repoRoot;
-  }, [repos, activeRepo, contextPath]);
+    return scannedRepos[0].repoRoot;
+  }, [scannedRepos, activeRepo, contextPath]);
 
   // When repos exist but none match the context, show "no repo" state.
-  const inMultiRepoMode = repos.length > 0;
+  const inMultiRepoMode = scannedRepos.length > 0;
   const effectiveEnabled = !inMultiRepoMode || effectiveRepoRoot !== null;
 
   // Single-repo summary driven by the effective repo root.
@@ -324,6 +324,24 @@ export function useMultiRepoSourceControl(
   );
   summaryBusyRef.current = summary.busyAction;
 
+  // A project inside a larger repo scans to nothing; its context repo stands in
+  // so push, sync and branch actions still have a target.
+  const contextRepo = scannedRepos.length === 0 ? summary.repo : null;
+  const repos = useMemo<GitRepoHead[]>(
+    () =>
+      contextRepo
+        ? [
+            {
+              repoRoot: contextRepo.repoRoot,
+              branch: contextRepo.branch,
+              isDetached: contextRepo.isDetached,
+            },
+          ]
+        : scannedRepos,
+    [contextRepo, scannedRepos],
+  );
+  const activeRepoRoot = effectiveRepoRoot ?? contextRepo?.repoRoot ?? null;
+
   // Every repo's snapshot. The active repo's one comes from `summary`; the
   // rest are fetched here so the aggregate badge, the grouped change list and
   // the explorer decorations all read the same numbers.
@@ -333,12 +351,7 @@ export function useMultiRepoSourceControl(
     applyStatus: applyRepoStatus,
     refreshRepo: refreshRepoStatus,
     refreshAll: refreshAllRepoStatuses,
-  } = useRepoStatuses(
-    repos,
-    inMultiRepoMode,
-    effectiveRepoRoot,
-    summary.status,
-  );
+  } = useRepoStatuses(repos, repos.length > 0, activeRepoRoot, summary.status);
 
   const aggregatedChanges = useMemo(
     () =>
@@ -356,15 +369,15 @@ export function useMultiRepoSourceControl(
       const results = await native.gitFetchAll(roots);
       const failed = results.filter((r) => !r.ok);
       if (failed.length === 0) {
-        toast.success(`Fetched ${results.length} repos`);
+        toast.success(`已获取 ${results.length} 个仓库`);
       } else if (failed.length < results.length) {
         errorToast(
-          `Fetched ${results.length - failed.length}/${results.length} repos; ${failed.length} failed`,
+          `已获取 ${results.length - failed.length}/${results.length} 个仓库，${failed.length} 个失败`,
           failureDetail(failed),
         );
       } else {
         errorToast(
-          `Fetch failed for all ${results.length} repos`,
+          `${results.length} 个仓库全部获取失败`,
           failureDetail(failed),
         );
       }
@@ -374,7 +387,7 @@ export function useMultiRepoSourceControl(
       await refreshAllRepoStatuses();
       return results;
     } catch (error) {
-      errorToast("Batch fetch failed", error);
+      errorToast("批量获取失败", error);
       return [];
     }
   }, [repos, summary, native, ensureCurrent, refreshAllRepoStatuses]);
@@ -538,15 +551,15 @@ export function useMultiRepoSourceControl(
       try {
         const status = await native.gitStatus(repo.repoRoot);
         if (!status.upstream) {
-          skipped.push({ name, reason: "No upstream" });
+          skipped.push({ name, reason: "没有上游分支" });
           continue;
         }
         if (status.ahead === 0) {
-          skipped.push({ name, reason: "Nothing to push" });
+          skipped.push({ name, reason: "没有可推送的提交" });
           continue;
         }
         if (status.behind > 0) {
-          skipped.push({ name, reason: "Diverged — pull first" });
+          skipped.push({ name, reason: "已分叉，请先拉取" });
           continue;
         }
         const commits = await native.gitLogFiltered(repo.repoRoot, {
@@ -728,7 +741,7 @@ export function useMultiRepoSourceControl(
         const targetRemote = entry.remote;
         const upstreamRemote = parseUpstreamRemote(entry.upstream);
         if (targetRemote && upstreamRemote && targetRemote !== upstreamRemote) {
-          const error = `Push to "${targetRemote}" is not supported: this build pushes to the tracking remote "${upstreamRemote}"`;
+          const error = `不支持推送到“${targetRemote}”，只能推送到跟踪的远程“${upstreamRemote}”`;
           failed.push({ repoRoot: entry.repoRoot, error });
           setPhase(entry.repoRoot, {
             kind: "failed",
@@ -832,7 +845,7 @@ export function useMultiRepoSourceControl(
         return {
           ok: false,
           action: null,
-          error: "Another Git batch operation is running",
+          error: "另一个 Git 批量操作正在进行",
         };
       if (repos.length <= 1) return summary.runRemoteAction(mode);
       if (mode === "sync") {
@@ -856,7 +869,7 @@ export function useMultiRepoSourceControl(
                 if (!status.upstream || status.ahead === 0) continue;
                 if (status.behind > 0) {
                   failures.push(
-                    `${repoDisplayName(repo.repoRoot)}: diverged from upstream`,
+                    `${repoDisplayName(repo.repoRoot)}：已与上游分叉`,
                   );
                   continue;
                 }
@@ -904,7 +917,7 @@ export function useMultiRepoSourceControl(
 
   return {
     repos: currentRepoHeads,
-    activeRepo: effectiveRepoRoot,
+    activeRepo: activeRepoRoot,
     setActiveRepo,
     summary: wrappedSummary,
     aggregatedChanges,

@@ -507,7 +507,7 @@ export function ClaudeUsageButton() {
               icon={Refresh01Icon}
               size={12}
               strokeWidth={1.75}
-              className={busy ? "motion-safe:animate-spin" : undefined}
+              className={busy ? "animate-spin" : undefined}
             />
           </button>
         </div>
@@ -671,7 +671,7 @@ function QuotaGlyph({
                       "--quota-scale": clampPercent(percent) / 100,
                     } as CSSProperties
                   }
-                  className={`fill-current [transform-box:fill-box] motion-safe:transition-transform motion-safe:duration-500 ${toneOf(percent)} ${stacked ? "origin-left scale-x-[var(--quota-scale)] motion-safe:starting:scale-x-0" : "origin-bottom scale-y-[var(--quota-scale)] motion-safe:starting:scale-y-0"}`}
+                  className={`fill-current [transform-box:fill-box] transition-transform duration-500 ${toneOf(percent)} ${stacked ? "origin-left scale-x-[var(--quota-scale)] starting:scale-x-0" : "origin-bottom scale-y-[var(--quota-scale)] starting:scale-y-0"}`}
                 />
               )}
             </g>

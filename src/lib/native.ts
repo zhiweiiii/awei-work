@@ -284,6 +284,9 @@ export const native = {
       path,
       workspace: currentWorkspaceEnv(),
     }),
+  /** System folder picker; null when cancelled. */
+  pickFolder: (start?: string | null) =>
+    invoke<string | null>("fs_pick_folder", { start: start ?? null }),
   createFile: (path: string) =>
     invoke<void>("fs_create_file", { path, workspace: currentWorkspaceEnv() }),
   createDir: (path: string) =>
@@ -489,6 +492,7 @@ export const native = {
       maxDepth: maxDepth ?? null,
       workspace: currentWorkspaceEnv(),
     }),
+  gitWatch: (repoRoots: string[]) => invoke<void>("git_watch", { repoRoots }),
   gitWorkspaceSnapshot: (baseDir: string, maxDepth?: number) =>
     invoke<GitWorkspaceSnapshot>("git_workspace_snapshot", {
       baseDir,

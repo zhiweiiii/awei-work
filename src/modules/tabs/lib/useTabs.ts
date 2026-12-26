@@ -453,7 +453,7 @@ export function planCommitHistoryOpen(
       tab.ownerTabId === ownerTabId &&
       pathIdentity(tab.repoRoot) === pathIdentity(input.repoRoot),
   );
-  const title = input.branch ? `History · ${input.branch}` : "Git History";
+  const title = input.branch ? `提交记录 · ${input.branch}` : "提交记录";
   if (existing) {
     return {
       tabs: tabs.map((tab) =>
@@ -1144,7 +1144,9 @@ export function useTabs(initial?: Partial<TerminalTab>) {
               ...x,
               ...(patch.title !== undefined && { title: patch.title }),
               ...(patch.cwd !== undefined && { cwd: patch.cwd }),
-              ...(patch.gatewayRoutes !== undefined && { gatewayRoutes: patch.gatewayRoutes }),
+              ...(patch.gatewayRoutes !== undefined && {
+                gatewayRoutes: patch.gatewayRoutes,
+              }),
               ...(patch.customTitle !== undefined && {
                 customTitle:
                   patch.customTitle === "" ? undefined : patch.customTitle,
@@ -1512,10 +1514,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
     (id: number) => {
       setTabs((prev) => {
         const target = prev.find((tab) => tab.id === id);
-        if (
-          !target?.cold ||
-          (target.kind === "terminal" && target.parked)
-        )
+        if (!target?.cold || (target.kind === "terminal" && target.parked))
           return prev;
         return prev.map((tab) =>
           tab.id === id ? { ...tab, cold: false } : tab,

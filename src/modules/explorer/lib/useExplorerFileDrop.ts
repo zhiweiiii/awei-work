@@ -82,7 +82,7 @@ export function useExplorerFileDrop({ rootPath, isDir, onCopied }: Options) {
               )
                 onCopied(dir);
             })
-            .catch((err) => toast.error(`Copy failed: ${String(err)}`));
+            .catch((err) => toast.error(`复制失败：${String(err)}`));
         }
       })
       .then((fn) => {

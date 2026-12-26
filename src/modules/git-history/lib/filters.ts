@@ -8,10 +8,10 @@ export type SearchOptions = {
 export type DatePreset = "all" | "24h" | "7d" | "30d";
 
 export const DATE_PRESETS: { id: DatePreset; label: string }[] = [
-  { id: "all", label: "All time" },
-  { id: "24h", label: "Last 24 hours" },
-  { id: "7d", label: "Last 7 days" },
-  { id: "30d", label: "Last 30 days" },
+  { id: "all", label: "全部时间" },
+  { id: "24h", label: "最近 24 小时" },
+  { id: "7d", label: "最近 7 天" },
+  { id: "30d", label: "最近 30 天" },
 ];
 
 export type HistoryFilters = {
@@ -107,7 +107,7 @@ export function uniqueAuthors(entries: readonly GitLogEntry[]): string[] {
   const seen = new Set<string>();
   const authors: string[] = [];
   for (const entry of entries) {
-    const name = (entry.author || "Unknown").trim();
+    const name = (entry.author || "未知").trim();
     if (!name || seen.has(name)) continue;
     seen.add(name);
     authors.push(name);

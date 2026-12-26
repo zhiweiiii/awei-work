@@ -95,6 +95,9 @@ fn parse_unmerged(rest: &str) -> Option<GitChangedFile> {
     let (i, w) = xy_chars(xy);
     let mut file = make_file(i, w, path, None);
     file.status_label = "Unmerged".into();
+    // Unresolved until `git add`, so it must not read as selected for commit.
+    file.staged = false;
+    file.unstaged = true;
     Some(file)
 }
 

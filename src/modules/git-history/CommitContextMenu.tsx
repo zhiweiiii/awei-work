@@ -164,7 +164,7 @@ function ScopedCommitContextMenu({
     try {
       await navigator.clipboard.writeText(value);
     } catch (error) {
-      errorToast("Could not copy commit information", error);
+      errorToast("复制提交信息失败", error);
     }
   }, []);
 
@@ -300,20 +300,20 @@ function ScopedCommitContextMenu({
                 onSelect={() => handleReset("soft")}
                 className="flex cursor-pointer items-center gap-2"
               >
-                Soft
+                保留改动并暂存（soft）
               </ContextMenuItem>
               <ContextMenuItem
                 onSelect={() => handleReset("mixed")}
                 className="flex cursor-pointer items-center gap-2"
               >
-                Mixed
+                保留改动不暂存（mixed）
               </ContextMenuItem>
               <ContextMenuItem
                 variant="destructive"
                 onSelect={() => handleReset("hard")}
                 className="flex cursor-pointer items-center gap-2"
               >
-                Hard…
+                丢弃全部改动（hard）
               </ContextMenuItem>
             </ContextMenuSubContent>
           </ContextMenuSub>

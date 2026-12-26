@@ -10,6 +10,7 @@ type Props = {
   /** Active file tab's owning terminal, so the command line stays highlighted. */
   activeOwnerTabId?: number | null;
   onSelect: (id: number) => void;
+  onOpenFolder: () => void;
   onNew: () => void;
   onNewBlock: () => void;
   onNewPrivate: () => void;
@@ -31,6 +32,7 @@ export function Header({
   activeId,
   activeOwnerTabId,
   onSelect,
+  onOpenFolder,
   onNew,
   onNewBlock,
   onNewPrivate,
@@ -47,11 +49,13 @@ export function Header({
   return (
     <div
       data-tauri-drag-region
-      className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-card select-none pr-0 pl-2"
+      className="terax-chrome-bar flex h-10 shrink-0 items-center gap-2 select-none pr-0 pl-2"
     >
-      <div className="flex shrink-0 items-center gap-0.5">{headerTabs}</div>
+      <div className="relative flex shrink-0 items-center gap-0.5">
+        {headerTabs}
+      </div>
 
-      <span className="mx-1 h-full w-px shrink-0 bg-border/70" />
+      <span className="mx-1 h-4 w-px shrink-0 bg-border" />
 
       <div
         className="flex min-w-0 flex-1 items-center gap-2"
@@ -63,6 +67,7 @@ export function Header({
           activeId={activeId}
           activeOwnerTabId={activeOwnerTabId}
           onSelect={onSelect}
+          onOpenFolder={onOpenFolder}
           onNew={onNew}
           onNewBlock={onNewBlock}
           onNewPrivate={onNewPrivate}
@@ -81,7 +86,7 @@ export function Header({
 
       {USE_CUSTOM_WINDOW_CONTROLS && (
         <>
-          <span className="ml-1 h-5 w-px shrink-0 bg-border/60" />
+          <span className="ml-1 h-4 w-px shrink-0 bg-border" />
           <WindowControls />
         </>
       )}

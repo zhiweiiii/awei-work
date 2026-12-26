@@ -152,7 +152,7 @@ export function ThemesSection() {
     if (!files || files.length === 0) return;
     const file = files[0];
     if (!file.type.startsWith("image/")) {
-      setBgError(`${file.name}: not an image`);
+      setBgError(`${file.name} 不是图片`);
       return;
     }
     backgroundBusy.current = true;

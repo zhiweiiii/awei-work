@@ -57,7 +57,7 @@ function match(base: string): {
 }
 
 export function resolveDisplayName(filename: string | null): string {
-  if (!filename) return "Plain Text";
+  if (!filename) return "纯文本";
   const base = basenameOf(filename);
   const { def } = match(base);
   if (def) return def.name;

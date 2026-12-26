@@ -3,6 +3,7 @@ pub mod file;
 pub mod grep;
 mod literal;
 pub mod mutate;
+pub mod pick;
 pub mod search;
 pub mod tree;
 pub mod watch;

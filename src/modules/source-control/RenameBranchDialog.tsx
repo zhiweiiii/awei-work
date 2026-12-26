@@ -58,11 +58,11 @@ export function RenameBranchDialog({
       (workspace) =>
         native.gitRenameBranch(repoRoot, branchName, trimmed, workspace),
       () => {
-        toast.success(`Renamed ${branchName} to ${trimmed} in ${repoName}`);
+        toast.success(`已把 ${repoName} 的 ${branchName} 重命名为 ${trimmed}`);
         onOpenChange(false);
         onRenamed();
       },
-      `Could not rename ${branchName}`,
+      `重命名 ${branchName} 失败`,
     );
   };
 

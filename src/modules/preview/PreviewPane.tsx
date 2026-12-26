@@ -71,7 +71,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
 
     return (
       <div
-        className="flex h-full w-full flex-col overflow-hidden rounded-md border border-border/60 bg-background"
+        className="flex h-full w-full flex-col overflow-hidden bg-background"
         style={{
           visibility: visible ? "visible" : "hidden",
           pointerEvents: visible ? "auto" : "none",
@@ -92,8 +92,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
               className="shrink-0"
             />
             <span className="truncate">
-              Many public sites refuse to embed (X-Frame-Options). If the page
-              is blank, open it externally.
+              很多公开网站禁止嵌入。如果页面空白，请在浏览器中打开。
             </span>
           </div>
         ) : null}
@@ -110,7 +109,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
                 key={`${url}#${nonce}`}
                 ref={frameRef}
                 src={frameUrl}
-                title="Preview"
+                title="网页预览"
                 className="h-full w-full border-0"
                 // sandbox grants the bare minimum for a dev preview: scripts,
                 // same-origin (cookies/storage for the previewed app), forms,
@@ -135,8 +134,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
               role="alert"
               className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground"
             >
-              Preview requires an external HTTP or HTTPS URL. Application pages
-              and other protocols are blocked.
+              只能预览外部 HTTP 或 HTTPS 地址，不支持应用自身页面和其他协议。
             </div>
           ) : (
             <EmptyState />
@@ -154,11 +152,9 @@ function SuspendedState({ onReload }: { onReload: () => void }) {
         <HugeiconsIcon icon={Globe02Icon} size={18} strokeWidth={1.5} />
       </div>
       <div className="space-y-1">
-        <p className="text-[12.5px] font-medium text-foreground">
-          Preview suspended
-        </p>
+        <p className="text-[12.5px] font-medium text-foreground">预览已暂停</p>
         <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
-          Released to free memory after sitting in the background.
+          长时间在后台，已释放内存。
         </p>
       </div>
       <button
@@ -166,7 +162,7 @@ function SuspendedState({ onReload }: { onReload: () => void }) {
         onClick={onReload}
         className="rounded-md border border-border/60 bg-card px-3 py-1 text-[11px] hover:bg-accent/50"
       >
-        Reload
+        刷新
       </button>
     </div>
   );
@@ -179,17 +175,13 @@ function EmptyState() {
         <HugeiconsIcon icon={Globe02Icon} size={20} strokeWidth={1.5} />
       </div>
       <div className="space-y-1.5">
-        <p className="text-sm font-medium text-foreground">
-          Nothing to preview yet
-        </p>
+        <p className="text-sm font-medium text-foreground">还没有预览内容</p>
         <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-          Type a URL above, or open the{" "}
+          在上方输入地址，或打开{" "}
           <span className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">
-            Ports
+            端口
           </span>{" "}
-          dropdown to jump straight to your running dev server. Public sites
-          often block embedding — open them in your browser via the link icon if
-          you see a blank page.
+          菜单直达正在运行的开发服务。公开网站常禁止嵌入，页面空白时请点链接图标在浏览器中打开。
         </p>
       </div>
     </div>

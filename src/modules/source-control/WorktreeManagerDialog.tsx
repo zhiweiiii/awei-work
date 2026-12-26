@@ -186,7 +186,7 @@ export function WorktreeManagerDialog({
         currentWorkspaceScopeKey() !== scope
       )
         return;
-      toast.success(`Removed worktree at ${removing.path}`);
+      toast.success(`已移除工作树 ${removing.path}`);
       setRemoving(null);
       await load();
     } catch (e) {
@@ -195,7 +195,7 @@ export function WorktreeManagerDialog({
         identityRef.current === identity &&
         epochRef.current === epoch
       )
-        errorToast(`Could not remove worktree ${removing.branch}`, e);
+        errorToast(`移除工作树 ${removing.branch} 失败`, e);
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setBusy(null);
@@ -213,11 +213,10 @@ export function WorktreeManagerDialog({
                 size={15}
                 strokeWidth={1.9}
               />
-              Worktrees
+              工作树
             </DialogTitle>
             <DialogDescription>
-              Linked worktrees of {repoName}. Each one is a separate directory
-              sharing the same .git.
+              这里列出 {repoName} 的工作树，各自是独立目录，共用同一个 .git。
             </DialogDescription>
           </DialogHeader>
 
@@ -225,7 +224,7 @@ export function WorktreeManagerDialog({
             {entries === null ? (
               <div className="flex items-center gap-2 px-1 py-3 text-[11px] text-muted-foreground">
                 <Spinner className="size-3" />
-                Loading worktrees…
+                正在加载工作树
               </div>
             ) : error ? (
               <div className="px-1 py-3 text-[11px] leading-snug text-destructive">
@@ -233,7 +232,7 @@ export function WorktreeManagerDialog({
               </div>
             ) : entries.length === 0 ? (
               <div className="px-1 py-3 text-[11px] text-muted-foreground">
-                No worktrees.
+                没有工作树。
               </div>
             ) : (
               entries.map((wt) => {
@@ -268,7 +267,7 @@ export function WorktreeManagerDialog({
                           {onOpenPath ? (
                             <button
                               type="button"
-                              title="Open in terminal"
+                              title="在终端打开"
                               disabled={busy !== null}
                               onClick={() => onOpenPath(wt.path)}
                               className="cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
@@ -283,7 +282,7 @@ export function WorktreeManagerDialog({
                           {!wt.isMain ? (
                             <button
                               type="button"
-                              title="Remove worktree"
+                              title="移除工作树"
                               disabled={busy !== null}
                               onClick={() => {
                                 removingEpochRef.current = epoch;
@@ -320,7 +319,7 @@ export function WorktreeManagerDialog({
 
           <DialogFooter>
             <Button variant="ghost" onClick={() => onOpenChange(false)}>
-              Close
+              关闭
             </Button>
             <Button
               variant="outline"
@@ -328,11 +327,11 @@ export function WorktreeManagerDialog({
               onClick={() => void load()}
             >
               <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={1.9} />
-              Refresh
+              刷新
             </Button>
             <Button disabled={busy !== null} onClick={() => setCreating(true)}>
               <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
-              New worktree
+              新建工作树
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -345,20 +344,19 @@ export function WorktreeManagerDialog({
         }}
         destructive
         busy={busy !== null}
-        title="Remove worktree"
+        title="移除工作树"
         description={
           removing ? (
             <>
-              Remove the worktree for{" "}
+              移除{" "}
               <code className="rounded bg-muted/60 px-1 font-mono text-[11px]">
                 {removing.branch}
               </code>{" "}
-              at {removing.path}? Uncommitted changes in this worktree will be
-              discarded.
+              （{removing.path}）的工作树？其中未提交的修改会被丢弃。
             </>
           ) : null
         }
-        confirmLabel="Remove"
+        confirmLabel="移除"
         onConfirm={() => void handleRemove()}
       />
 

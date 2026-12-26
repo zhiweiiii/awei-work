@@ -63,23 +63,21 @@ export function WindowControls({ closeOnly = false }: Props) {
       {!closeOnly && (
         <>
           <CtlButton
-            ariaLabel="Minimize"
+            ariaLabel="最小化"
             onClick={() =>
               void w
                 .minimize()
-                .catch((error) =>
-                  errorToast("Could not minimize window", error),
-                )
+                .catch((error) => errorToast("最小化窗口失败", error))
             }
           >
             <HugeiconsIcon icon={MinusSignIcon} size={12} strokeWidth={2} />
           </CtlButton>
           <CtlButton
-            ariaLabel={maximized ? "Restore" : "Maximize"}
+            ariaLabel={maximized ? "还原" : "最大化"}
             onClick={() =>
               void w
                 .toggleMaximize()
-                .catch((error) => errorToast("Could not resize window", error))
+                .catch((error) => errorToast("调整窗口大小失败", error))
             }
           >
             <HugeiconsIcon
@@ -91,11 +89,9 @@ export function WindowControls({ closeOnly = false }: Props) {
         </>
       )}
       <CtlButton
-        ariaLabel="Close"
+        ariaLabel="关闭"
         onClick={() =>
-          void w
-            .close()
-            .catch((error) => errorToast("Could not close window", error))
+          void w.close().catch((error) => errorToast("关闭窗口失败", error))
         }
         danger
       >
