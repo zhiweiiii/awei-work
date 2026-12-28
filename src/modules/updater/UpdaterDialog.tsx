@@ -79,7 +79,7 @@ export function UpdaterDialog({
                 ? "正在安装更新"
                 : downloading
                   ? "正在下载更新"
-                  : `awei-work v${update?.version} is available`}
+                  : `发现新版本 ${update?.version}`}
           </DialogTitle>
           <DialogDescription>
             {status.kind === "error"

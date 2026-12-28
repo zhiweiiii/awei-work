@@ -81,6 +81,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { PushDialog } from "./PushDialog";
 import { gitDialogLayout } from "./gitDialogLayout";
@@ -309,7 +310,24 @@ export const SourceControlPanel = memo(function SourceControlPanel(
     props.sourceControl.repo?.repoRoot,
     props.sourceControl.status?.branch,
   ]);
-  return <ScopedSourceControlPanel key={scopeKey} {...props} />;
+  const { headerExtra, ...scoped } = props;
+  const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
+  if (!props.open) return null;
+  // The branch menu sits outside the keyed panel: picking a repo in it rebuilds
+  // the panel, and the menu has to stay open for the branch pick that follows.
+  return (
+    <aside className="flex h-full min-w-0 flex-col [contain:layout_style]">
+      <header className="flex h-11 shrink-0 items-center gap-0.5 px-2">
+        <div className="flex min-w-0 flex-1 items-center">{headerExtra}</div>
+        <div ref={setActionsHost} className="flex items-center gap-0.5" />
+      </header>
+      <ScopedSourceControlPanel
+        key={scopeKey}
+        {...scoped}
+        actionsHost={actionsHost}
+      />
+    </aside>
+  );
 });
 
 function ScopedSourceControlPanel({
@@ -321,7 +339,7 @@ function ScopedSourceControlPanel({
   onOpenHistory,
   repositoryTarget,
   onFollowRepositoryContext,
-  headerExtra,
+  actionsHost,
   repos,
   repoStatusEntries,
   applyRepoStatus,
@@ -333,7 +351,7 @@ function ScopedSourceControlPanel({
   pushAllAdvanced,
   onManageRemotes,
   onCloneRepository,
-}: Props) {
+}: Omit<Props, "headerExtra"> & { actionsHost: HTMLElement | null }) {
   const repoList = useMemo(() => repos ?? [], [repos]);
   const [pushPlan, setPushPlan] = useState<PushPlan | null>(null);
   const repoCount = repoList.length;
@@ -847,129 +865,137 @@ function ScopedSourceControlPanel({
 
   return (
     <TooltipProvider delayDuration={800} skipDelayDuration={300}>
-      <aside className="flex h-full min-w-0 flex-col [contain:layout_style]">
-        <header className="flex h-11 shrink-0 items-center gap-0.5 px-2">
-          <div className="flex min-w-0 flex-1 items-center">{headerExtra}</div>
-          <IconActionButton
-            label={
-              fetchBusy
-                ? "正在同步"
-                : repoCount > 1
-                  ? `同步 ${repoCount} 个仓库：获取并拉取`
-                  : hasUpstream
-                    ? "同步：获取并拉取"
-                    : "分支还没有远程，无法同步"
-            }
-            disabled={!canFetch}
-            onClick={handleFetch}
-            side="bottom"
-          >
-            <HugeiconsIcon
-              icon={Refresh01Icon}
-              size={14}
-              strokeWidth={1.9}
-              className={cn(
-                (fetchBusy || refreshAnimating || isRefreshing) &&
-                  "animate-spin",
-              )}
-            />
-          </IconActionButton>
-          {onOpenHistory ? (
-            <IconActionButton
-              label="提交历史"
-              disabled={!scm.repo}
-              onClick={openHistory}
-              side="bottom"
-            >
-              <HugeiconsIcon icon={Clock01Icon} size={14} strokeWidth={1.9} />
-            </IconActionButton>
-          ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="更多 Git 操作"
-                title="更多 Git 操作"
-                className="size-7 cursor-pointer rounded-md text-muted-foreground hover:text-foreground"
-              >
-                <HugeiconsIcon
-                  icon={MoreHorizontalIcon}
-                  size={15}
-                  strokeWidth={2}
-                />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className={cn(COMPACT_CONTENT, "w-52")}
-            >
-              <DropdownMenuItem
-                className={COMPACT_ITEM}
-                disabled={isRefreshing || !!scm.actionBusy}
-                onSelect={handleRefresh}
-              >
-                刷新状态
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={COMPACT_ITEM}
-                disabled={!canFetch}
-                onSelect={() => void handlePull()}
-              >
-                {repoCount > 1 ? "拉取全部仓库" : "拉取"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className={COMPACT_ITEM}
-                disabled={
-                  (!scm.canPush && repoCount <= 1) ||
-                  fixedTargetPending ||
-                  !!scm.actionBusy
-                }
-                onSelect={() => void handlePushPreview()}
-              >
-                {repoCount > 1 ? "推送全部仓库…" : "推送…"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {repoCount <= 1 ? (
-                <DropdownMenuItem
-                  className={COMPACT_ITEM}
-                  variant="destructive"
-                  disabled={
-                    !!scm.actionBusy || scm.unstagedEntries.length === 0
+      <div className="flex min-h-0 flex-1 flex-col">
+        {actionsHost
+          ? createPortal(
+              <>
+                <IconActionButton
+                  label={
+                    fetchBusy
+                      ? "正在同步"
+                      : repoCount > 1
+                        ? `同步 ${repoCount} 个仓库：获取并拉取`
+                        : hasUpstream
+                          ? "同步：获取并拉取"
+                          : "分支还没有远程，无法同步"
                   }
-                  onSelect={scm.requestDiscardAll}
+                  disabled={!canFetch}
+                  onClick={handleFetch}
+                  side="bottom"
                 >
-                  丢弃全部未勾选的修改…
-                </DropdownMenuItem>
-              ) : null}
-              {onManageRemotes ? (
-                <DropdownMenuItem
-                  className={COMPACT_ITEM}
-                  disabled={fixedTargetPending || !scm.repo}
-                  onSelect={onManageRemotes}
-                >
-                  管理远程仓库…
-                </DropdownMenuItem>
-              ) : null}
-              {onCloneRepository ? (
-                <DropdownMenuItem
-                  className={COMPACT_ITEM}
-                  onSelect={onCloneRepository}
-                >
-                  克隆仓库…
-                </DropdownMenuItem>
-              ) : null}
-              {repositoryTarget.mode === "fixed" ? (
-                <DropdownMenuItem
-                  className={COMPACT_ITEM}
-                  onSelect={onFollowRepositoryContext}
-                >
-                  跟随当前项目
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </header>
+                  <HugeiconsIcon
+                    icon={Refresh01Icon}
+                    size={14}
+                    strokeWidth={1.9}
+                    className={cn(
+                      (fetchBusy || refreshAnimating || isRefreshing) &&
+                        "animate-spin",
+                    )}
+                  />
+                </IconActionButton>
+                {onOpenHistory ? (
+                  <IconActionButton
+                    label="提交历史"
+                    disabled={!scm.repo}
+                    onClick={openHistory}
+                    side="bottom"
+                  >
+                    <HugeiconsIcon
+                      icon={Clock01Icon}
+                      size={14}
+                      strokeWidth={1.9}
+                    />
+                  </IconActionButton>
+                ) : null}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="更多 Git 操作"
+                      title="更多 Git 操作"
+                      className="size-7 cursor-pointer rounded-md text-muted-foreground hover:text-foreground"
+                    >
+                      <HugeiconsIcon
+                        icon={MoreHorizontalIcon}
+                        size={15}
+                        strokeWidth={2}
+                      />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className={cn(COMPACT_CONTENT, "w-52")}
+                  >
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={isRefreshing || !!scm.actionBusy}
+                      onSelect={handleRefresh}
+                    >
+                      刷新状态
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canFetch}
+                      onSelect={() => void handlePull()}
+                    >
+                      {repoCount > 1 ? "拉取全部仓库" : "拉取"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={
+                        (!scm.canPush && repoCount <= 1) ||
+                        fixedTargetPending ||
+                        !!scm.actionBusy
+                      }
+                      onSelect={() => void handlePushPreview()}
+                    >
+                      {repoCount > 1 ? "推送全部仓库…" : "推送…"}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {repoCount <= 1 ? (
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        variant="destructive"
+                        disabled={
+                          !!scm.actionBusy || scm.unstagedEntries.length === 0
+                        }
+                        onSelect={scm.requestDiscardAll}
+                      >
+                        丢弃全部未勾选的修改…
+                      </DropdownMenuItem>
+                    ) : null}
+                    {onManageRemotes ? (
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        disabled={fixedTargetPending || !scm.repo}
+                        onSelect={onManageRemotes}
+                      >
+                        管理远程仓库…
+                      </DropdownMenuItem>
+                    ) : null}
+                    {onCloneRepository ? (
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={onCloneRepository}
+                      >
+                        克隆仓库…
+                      </DropdownMenuItem>
+                    ) : null}
+                    {repositoryTarget.mode === "fixed" ? (
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={onFollowRepositoryContext}
+                      >
+                        跟随当前项目
+                      </DropdownMenuItem>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>,
+              actionsHost,
+            )
+          : null}
         {syncProgress && syncProgress.items.length > 1 ? (
           <SyncProgressList
             progress={syncProgress}
@@ -1217,7 +1243,7 @@ function ScopedSourceControlPanel({
             )}
           </>
         ) : null}
-      </aside>
+      </div>
 
       <PushDialog
         open={pushPlan !== null}
