@@ -12,6 +12,7 @@ import { AuthDialog } from "@/modules/ssh/AuthDialog";
 import { ProfileDialog } from "@/modules/ssh/ProfileDialog";
 import { SshFiles } from "@/modules/ssh/SshFiles";
 import { disposeSshTerminal, SshTerminal } from "@/modules/ssh/SshTerminal";
+import { SshWindowBar } from "@/modules/ssh/SshWindowBar";
 import { disconnect, saveCredential } from "@/modules/ssh/api";
 import {
   loadSsh,
@@ -35,13 +36,18 @@ import { ConnectionContextMenu } from "@/modules/ssh/ConnectionContextMenu";
 import { SshManagerDialog } from "@/modules/ssh/SshManagerDialog";
 import { invoke } from "@tauri-apps/api/core";
 
-type Session = { id: number; profile: SshProfile; closed: string | null };
 type GroupEdit = {
   id: string | null;
   name: string;
   beforeConnectCodeId: string;
 };
 type ConnectionView = "terminal" | "files";
+type Session = {
+  id: number;
+  profile: SshProfile;
+  closed: string | null;
+  view: ConnectionView;
+};
 type Preparation = {
   entry: ConnectionProfile;
   group: SshGroup;
@@ -52,10 +58,12 @@ type Preparation = {
 export default function SshWorkspace({
   sidebarHost,
   workspaceHost,
+  windowsHost,
   projectDirectory,
 }: {
   sidebarHost: HTMLElement | null;
   workspaceHost: HTMLElement | null;
+  windowsHost: HTMLElement | null;
   projectDirectory: string | null;
 }) {
   const visible = useSsh((state) => state.visible);
@@ -71,7 +79,6 @@ export default function SshWorkspace({
     request: number;
     view: ConnectionView;
   } | null>(null);
-  const [view, setView] = useState<"terminal" | "files">("terminal");
   const [filesOpened, setFilesOpened] = useState<ReadonlySet<number>>(
     new Set(),
   );
@@ -110,6 +117,12 @@ export default function SshWorkspace({
   const activeSession = sessions.find(
     (session) => session.profile.id === workspaceId,
   );
+  const showView = (id: number, view: ConnectionView) =>
+    setSessions((before) =>
+      before.map((session) =>
+        session.id === id ? { ...session, view } : session,
+      ),
+    );
   const removeSession = async (profileId: string) => {
     const session = sessionsRef.current.find(
       (session) => session.profile.id === profileId,
@@ -158,7 +171,7 @@ export default function SshWorkspace({
         useSsh.setState({ workspaceId: entry.id });
         if (targetView === "files")
           setFilesOpened((before) => new Set([...before, existing.id]));
-        setView(targetView);
+        showView(existing.id, targetView);
         setError("");
         return;
       }
@@ -447,14 +460,14 @@ export default function SshWorkspace({
               <nav className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
                 <button
                   type="button"
-                  className={`ssh-button ${view === "terminal" ? "bg-accent" : ""}`}
-                  onClick={() => setView("terminal")}
+                  className={`ssh-button ${activeSession.view === "terminal" ? "bg-accent" : ""}`}
+                  onClick={() => showView(activeSession.id, "terminal")}
                 >
                   终端
                 </button>
                 <button
                   type="button"
-                  className={`ssh-button ${view === "files" ? "bg-accent" : ""}`}
+                  className={`ssh-button ${activeSession.view === "files" ? "bg-accent" : ""}`}
                   disabled={!!activeSession.closed}
                   onClick={() => openFiles(activeSession.profile.id)}
                 >
@@ -470,12 +483,13 @@ export default function SshWorkspace({
                   aria-hidden={item.profile.id !== workspaceId}
                 >
                   <div
-                    className={`absolute inset-0 ${view === "terminal" ? "" : "invisible pointer-events-none"}`}
+                    className={`absolute inset-0 ${item.view === "terminal" ? "" : "invisible pointer-events-none"}`}
                   >
                     <SshTerminal
                       id={item.id}
                       active={
-                        item.profile.id === workspaceId && view === "terminal"
+                        item.profile.id === workspaceId &&
+                        item.view === "terminal"
                       }
                       onClosed={(closed) =>
                         setSessions((before) =>
@@ -490,12 +504,16 @@ export default function SshWorkspace({
                   </div>
                   {filesOpened.has(item.id) && (
                     <div
-                      className={`absolute inset-0 ${view === "files" ? "" : "invisible pointer-events-none"}`}
+                      className={`absolute inset-0 ${item.view === "files" ? "" : "invisible pointer-events-none"}`}
                     >
                       <SshFiles
                         id={item.id}
                         profile={item.profile}
                         projectDirectory={projectDirectory}
+                        active={
+                          item.profile.id === workspaceId &&
+                          item.view === "files"
+                        }
                       />
                     </div>
                   )}
@@ -504,6 +522,32 @@ export default function SshWorkspace({
             </div>
           </section>,
           workspaceHost,
+        )}
+      {windowsHost &&
+        createPortal(
+          <SshWindowBar
+            windows={sessions.map((session) => ({
+              id: session.profile.id,
+              name:
+                profiles.find((entry) => entry.id === session.profile.id)
+                  ?.name ?? session.profile.name,
+              address: `${session.profile.username}@${session.profile.host}`,
+              view: session.view,
+              closed: session.closed !== null,
+            }))}
+            activeId={workspaceId}
+            busy={busy}
+            onSelect={(id) =>
+              // Changing the selection would cancel a connection in progress.
+              useSsh.setState(
+                busy || auth
+                  ? { workspaceId: id }
+                  : { workspaceId: id, selected: id },
+              )
+            }
+            onClose={(id) => action(() => removeSession(id))}
+          />,
+          windowsHost,
         )}
       <SshManagerDialog
         open={managerOpen}
@@ -550,7 +594,7 @@ export default function SshWorkspace({
               ...before.filter(
                 (session) => session.profile.id !== auth.profile.id,
               ),
-              { id, profile: auth.profile, closed: null },
+              { id, profile: auth.profile, closed: null, view: auth.view },
             ]);
             useSsh.setState({
               selected: auth.profile.id,
@@ -558,7 +602,6 @@ export default function SshWorkspace({
             });
             if (auth.view === "files")
               setFilesOpened((before) => new Set([...before, id]));
-            setView(auth.view);
             setAuth(null);
           }}
         />

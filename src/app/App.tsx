@@ -68,6 +68,7 @@ import {
   useSpacesBoot,
 } from "@/modules/spaces";
 import { StatusBar } from "@/modules/statusbar";
+import { EmbeddedPet } from "@/pet/EmbeddedPet";
 import { WindowBar } from "@/modules/statusbar/WindowBar";
 import { canEvictWindow } from "@/modules/statusbar/lib/windowTabs";
 import {
@@ -204,6 +205,9 @@ export default function App() {
   );
   const [sshWorkspaceHost, setSshWorkspaceHost] =
     useState<HTMLDivElement | null>(null);
+  const [sshWindowsHost, setSshWindowsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [sshLoaded, setSshLoaded] = useState(false);
   useEffect(() => {
     if (sshVisible) setSshLoaded(true);
@@ -1845,6 +1849,7 @@ export default function App() {
                 <SshWorkspace
                   sidebarHost={sshSidebarHost}
                   workspaceHost={sshWorkspaceHost}
+                  windowsHost={sshWindowsHost}
                   projectDirectory={currentOwnerTab?.cwd ?? explorerRoot}
                 />
               </Suspense>
@@ -2032,6 +2037,7 @@ export default function App() {
                 </ResizablePanel>
               </ResizablePanelGroup>
             </div>
+            <EmbeddedPet />
           </main>
 
           {!zenMode && (
@@ -2043,6 +2049,7 @@ export default function App() {
                   spaceId={sourceControlSpaceId}
                   project={currentOwnerTab}
                   activeId={activeId}
+                  current={!sshActive}
                   onSelect={(id) => {
                     useSsh.getState().hide();
                     const scope = windowScopeRef.current;
@@ -2060,6 +2067,12 @@ export default function App() {
                   }}
                   onClose={handleClose}
                   onOverflow={closeOverflowWindows}
+                />
+              }
+              sshWindows={
+                <div
+                  ref={setSshWindowsHost}
+                  className="flex max-w-1/2 shrink-0 items-center gap-1 overflow-x-auto border-l border-border pl-2 [scrollbar-width:thin] empty:hidden"
                 />
               }
               onOpenSettings={() => void openSettingsWindow()}

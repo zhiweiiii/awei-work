@@ -25,7 +25,13 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { errorToast } from "@/lib/errorToast";
 import { toast } from "sonner";
 import { BranchActionsMenu } from "./BranchActionsMenu";
@@ -97,6 +103,8 @@ type PendingRemote = {
   local: string;
   hasLocal: boolean;
 };
+
+const COLLAPSED_BRANCHES = 10;
 
 const BRANCH_PROGRESS = {
   pull: "正在拉取当前分支…",
@@ -908,6 +916,7 @@ function BranchList({
         {(!loading || branches.length > 0) &&
           renderBranches(
             shown,
+            query !== "",
             checkingOut ?? (busyOp ? "operation" : null),
             repoRoot,
             onSelectLocal,
@@ -923,6 +932,7 @@ function BranchList({
 
 function renderBranches(
   branches: GitBranchEntry[],
+  searching: boolean,
   checkingOut: string | null,
   repoRoot: string,
   onSelectLocal: (branchName: string) => void,
@@ -947,18 +957,22 @@ function renderBranches(
           本地分支
         </DropdownMenuLabel>
       ) : null}
-      {locals.map((branch) => (
-        <BranchItem
-          key={`l:${branch.name}`}
-          branch={branch}
-          onOpenGraph={() => onOpenGraph(branch.name)}
-          busy={checkingOut === `${repoRoot}:${branch.name}`}
-          blocked={checkingOut !== null}
-          onSelect={() => onSelectLocal(branch.name)}
-          onRename={onRename}
-          onDelete={onDelete}
-        />
-      ))}
+      <CollapsibleBranches
+        branches={locals}
+        showAll={searching}
+        renderItem={(branch) => (
+          <BranchItem
+            key={`${branch.kind}:${branch.name}`}
+            branch={branch}
+            onOpenGraph={() => onOpenGraph(branch.name)}
+            busy={checkingOut === `${repoRoot}:${branch.name}`}
+            blocked={checkingOut !== null}
+            onSelect={() => onSelectLocal(branch.name)}
+            onRename={onRename}
+            onDelete={onDelete}
+          />
+        )}
+      />
       {remotes.length > 0 ? (
         <>
           <DropdownMenuSeparator className="my-0.5 border-t border-border/30" />
@@ -967,17 +981,58 @@ function renderBranches(
           </DropdownMenuLabel>
         </>
       ) : null}
-      {remotes.map((branch) => (
-        <BranchItem
-          key={`r:${branch.name}`}
-          branch={branch}
-          onOpenGraph={() => onOpenGraph(branch.name)}
-          busy={checkingOut === `${repoRoot}:${branch.name}`}
-          blocked={checkingOut !== null}
-          onSelect={() => onRemoteSelect(branch)}
-          onDelete={onDelete}
-        />
-      ))}
+      <CollapsibleBranches
+        branches={remotes}
+        showAll={searching}
+        renderItem={(branch) => (
+          <BranchItem
+            key={branch.name}
+            branch={branch}
+            onOpenGraph={() => onOpenGraph(branch.name)}
+            busy={checkingOut === `${repoRoot}:${branch.name}`}
+            blocked={checkingOut !== null}
+            onSelect={() => onRemoteSelect(branch)}
+            onDelete={onDelete}
+          />
+        )}
+      />
+    </>
+  );
+}
+
+function CollapsibleBranches({
+  branches,
+  showAll,
+  renderItem,
+}: {
+  branches: GitBranchEntry[];
+  showAll: boolean;
+  renderItem: (branch: GitBranchEntry) => ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const collapsible = !showAll && branches.length > COLLAPSED_BRANCHES;
+  const ordered = [
+    ...branches.filter((branch) => branch.isHead),
+    ...branches.filter((branch) => !branch.isHead),
+  ];
+  const visible =
+    collapsible && !expanded ? ordered.slice(0, COLLAPSED_BRANCHES) : ordered;
+  return (
+    <>
+      {visible.map(renderItem)}
+      {collapsible ? (
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
+            setExpanded(!expanded);
+          }}
+          className="flex h-7 cursor-pointer items-center rounded-lg px-2.5 py-0 text-[11px] text-muted-foreground"
+        >
+          {expanded
+            ? "收起"
+            : `展开其余 ${branches.length - COLLAPSED_BRANCHES} 个分支`}
+        </DropdownMenuItem>
+      ) : null}
     </>
   );
 }

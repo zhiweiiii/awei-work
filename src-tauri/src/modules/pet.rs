@@ -6,6 +6,7 @@ use crate::modules::pty::PtyState;
 mod activity;
 mod bounds;
 pub mod choices;
+pub mod dock;
 mod layout;
 mod position;
 pub mod reminders;
@@ -28,6 +29,8 @@ const LAYOUT_EVENT: &str = "awei-work:pet-layout";
 pub struct PetWindowState {
     lifecycle: tokio::sync::Mutex<()>,
     stopping: AtomicBool,
+    /// The main window draws the pet; this window keeps running fully clipped.
+    docked: AtomicBool,
     refresh_queued: AtomicBool,
     layout: std::sync::Mutex<Option<layout::Layout>>,
     reminders: std::sync::Mutex<Vec<reminders::Reminder>>,
@@ -369,7 +372,11 @@ fn arrange_panel(
     drop(stored);
     #[cfg(windows)]
     {
-        let shape = region::Shape::new(&next, scale)?;
+        let shape = if state.docked.load(Ordering::Acquire) {
+            region::Shape::hidden()
+        } else {
+            region::Shape::new(&next, scale)?
+        };
         let mut previous = state.shape.lock().map_err(|_| "pet region unavailable")?;
         let changed = previous.as_ref() != Some(&shape);
         if changed {
@@ -509,10 +516,15 @@ pub async fn open_pet_window(app: tauri::AppHandle, focus: Option<bool>) -> Resu
             return Err("程序正在退出".into());
         }
         if !window.is_visible().map_err(|e| e.to_string())? {
+            let docked = dock::evaluate(window);
             arrange_panel(window, layout::Mode::Compact)?;
             window.show().map_err(|e| e.to_string())?;
+            dock::announce(window, docked)?;
         }
         announce(app, true)?;
+        if state.docked.load(Ordering::Acquire) {
+            return Ok(());
+        }
         if focus.unwrap_or(true) && !window.is_focused().map_err(|e| e.to_string())? {
             window.set_focus().map_err(|e| e.to_string())
         } else {
@@ -532,6 +544,7 @@ pub async fn close_pet_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
         on_window_thread(window, |window| {
             window.hide().map_err(|e| e.to_string())?;
+            dock::announce(window, false)?;
             announce(window.app_handle(), false)
         })
         .await?;

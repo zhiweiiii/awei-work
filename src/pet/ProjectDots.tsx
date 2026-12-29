@@ -1,4 +1,4 @@
-import { labelOf, type PetSession } from "./agents";
+import { labelOf } from "./agents";
 import { indicatorLabel, type ProjectIndicator } from "./projectIndicators";
 
 export function ProjectDots({
@@ -11,7 +11,7 @@ export function ProjectDots({
   projects: ProjectIndicator[];
   pending: boolean;
   stale: boolean;
-  onSelect: (session: PetSession) => void;
+  onSelect: (key: string) => void;
   onMore: () => void;
 }) {
   const visible = projects.length > 4 ? projects.slice(0, 3) : projects;
@@ -29,7 +29,7 @@ export function ProjectDots({
             title={label}
             aria-label={label}
             disabled={pending || stale}
-            onClick={() => onSelect(project.session)}
+            onClick={() => onSelect(project.key)}
           >
             <span />
           </button>

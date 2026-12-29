@@ -14,6 +14,7 @@ import { LspStatusPill } from "@/modules/lsp";
 
 type Props = {
   windowBar: ReactNode;
+  sshWindows: ReactNode;
   onOpenSettings: () => void;
   project: TerminalTab | null;
   onChangeProjectRoutes: (id: number, routes: GatewayRoutes) => boolean;
@@ -24,6 +25,7 @@ type Props = {
 
 export function StatusBar({
   windowBar,
+  sshWindows,
   onOpenSettings,
   project,
   onChangeProjectRoutes,
@@ -50,6 +52,7 @@ export function StatusBar({
     <footer className="terax-chrome-bar flex min-h-9 shrink-0 select-none flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 pl-2 pr-3 text-[11px]">
       <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
         {windowBar}
+        {sshWindows}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <LspStatusPill filePath={activeFilePath ?? null} />

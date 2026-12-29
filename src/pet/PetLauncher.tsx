@@ -12,14 +12,14 @@ export function PetLauncher({
   label: string;
   pending: boolean;
   onActivate: () => void;
-  onDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  onDrag?: (event: PointerEvent<HTMLButtonElement>) => void;
 }) {
   const pointer = useRef<{ id: number; x: number; y: number } | null>(null);
   const dragged = useRef(false);
   return (
     <button
       type="button"
-      className="pet-launcher pet-drag"
+      className={onDrag ? "pet-launcher pet-drag" : "pet-launcher"}
       aria-label={label}
       aria-disabled={pending}
       onKeyDown={(event) => {
@@ -40,6 +40,7 @@ export function PetLauncher({
         const origin = pointer.current;
         if (
           !origin ||
+          !onDrag ||
           origin.id !== event.pointerId ||
           Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6
         )

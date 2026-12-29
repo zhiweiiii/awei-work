@@ -1,5 +1,5 @@
-html,
-body,
+html:has(#pet-root),
+body:has(#pet-root),
 #pet-root {
   height: 100%;
   margin: 0;
@@ -14,6 +14,21 @@ body,
   color: var(--foreground);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.pet-embedded {
+  position: absolute;
+  z-index: 20;
+  right: 18px;
+  bottom: 8px;
+  width: 60px;
+  height: 78px;
+  overflow: visible;
+  user-select: none;
+  animation: pet-notice-in 160ms ease-out;
+}
+.pet-embedded .pet-launcher {
+  cursor: pointer;
 }
 
 .pet-companion {

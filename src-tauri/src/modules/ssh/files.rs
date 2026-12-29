@@ -272,7 +272,7 @@ pub(super) fn ensure_plain_local(path: &Path) -> Result<std::fs::Metadata, Strin
     Ok(metadata)
 }
 
-fn remote_name(value: &str) -> Result<(), String> {
+pub(super) fn remote_name(value: &str) -> Result<(), String> {
     if value.is_empty()
         || value == "."
         || value == ".."

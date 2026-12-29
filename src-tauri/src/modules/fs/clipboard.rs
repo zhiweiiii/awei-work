@@ -115,24 +115,98 @@ pub async fn fs_clipboard_file_paths() -> Result<Vec<String>, String> {
     super::blocking(read_windows_clipboard_files).await
 }
 
+/// Closes the clipboard however the function holding it exits.
+struct ClipboardGuard;
+impl Drop for ClipboardGuard {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::System::DataExchange::CloseClipboard();
+        }
+    }
+}
+
+/// Put local files on the clipboard the way Explorer does, so they can be
+/// pasted in Explorer, a terminal or the SSH file view.
+#[tauri::command]
+pub async fn fs_clipboard_write_files(paths: Vec<String>) -> Result<(), String> {
+    super::blocking(move || write_windows_clipboard_files(&paths)).await
+}
+
+fn write_windows_clipboard_files(paths: &[String]) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::System::DataExchange::{
+        EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+    };
+    use windows_sys::Win32::System::Ole::CF_HDROP;
+    use windows_sys::Win32::UI::Shell::DROPFILES;
+
+    if paths.is_empty() || paths.len() > 1024 {
+        return Err("一次可复制 1 到 1024 个文件".into());
+    }
+    let mut list: Vec<u16> = Vec::new();
+    for path in paths {
+        if path.contains('\0') || !std::path::Path::new(path).is_absolute() {
+            return Err("Use an absolute local file path".into());
+        }
+        list.extend(path.replace('/', "\\").encode_utf16());
+        list.push(0);
+    }
+    list.push(0);
+
+    let header = std::mem::size_of::<DROPFILES>();
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, header + list.len() * 2);
+        if memory.is_null() {
+            return Err("clipboard memory unavailable".into());
+        }
+        let target = GlobalLock(memory).cast::<u8>();
+        if target.is_null() {
+            GlobalFree(memory);
+            return Err("clipboard memory unavailable".into());
+        }
+        let mut drop_files: DROPFILES = std::mem::zeroed();
+        drop_files.pFiles = header as u32;
+        drop_files.fWide = 1;
+        target.cast::<DROPFILES>().write_unaligned(drop_files);
+        std::ptr::copy_nonoverlapping(
+            list.as_ptr().cast::<u8>(),
+            target.add(header),
+            list.len() * 2,
+        );
+        GlobalUnlock(memory);
+
+        // Another program may hold the clipboard for a moment.
+        let mut attempts = 0;
+        while OpenClipboard(std::ptr::null_mut()) == 0 {
+            attempts += 1;
+            if attempts == 10 {
+                GlobalFree(memory);
+                return Err("剪贴板正被其他程序占用，请重试".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _guard = ClipboardGuard;
+        // The clipboard owns the memory only once SetClipboardData succeeds.
+        if EmptyClipboard() == 0 || SetClipboardData(CF_HDROP as u32, memory).is_null() {
+            let error = std::io::Error::last_os_error();
+            GlobalFree(memory);
+            return Err(format!("write clipboard files: {error}"));
+        }
+    }
+    Ok(())
+}
+
 fn read_windows_clipboard_files() -> Result<Vec<String>, String> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+        GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     };
     use windows_sys::Win32::System::Ole::CF_HDROP;
     use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
-
-    /// Closes the clipboard however this function exits.
-    struct ClipboardGuard;
-    impl Drop for ClipboardGuard {
-        fn drop(&mut self) {
-            unsafe {
-                CloseClipboard();
-            }
-        }
-    }
 
     unsafe {
         if IsClipboardFormatAvailable(CF_HDROP as u32) == 0 {

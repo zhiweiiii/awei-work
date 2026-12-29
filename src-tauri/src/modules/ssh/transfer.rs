@@ -1,5 +1,5 @@
 use super::{deadline, files, main_only, Connection, SshState};
-use russh_sftp::protocol::OpenFlags;
+use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{
@@ -17,6 +17,16 @@ pub struct Transfer {
     names: Vec<String>,
     local_directory: String,
     remote_directory: String,
+    overwrite: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteCopy {
+    task_id: String,
+    names: Vec<String>,
+    source_directory: String,
+    directory: String,
     overwrite: bool,
 }
 
@@ -49,6 +59,40 @@ impl Drop for Running {
 }
 
 impl Running {
+    fn start(
+        connection: &Arc<Connection>,
+        task_id: &str,
+        notify: tauri::ipc::Channel<Progress>,
+    ) -> Result<Self, String> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut transfers = connection.transfers.lock().unwrap();
+        if transfers.contains_key(task_id) {
+            return Err("Transfer is already running".into());
+        }
+        transfers.insert(task_id.to_string(), cancel.clone());
+        Ok(Self {
+            connection: connection.clone(),
+            cancel,
+            progress: Progress {
+                task_id: task_id.to_string(),
+                file: String::new(),
+                bytes: 0,
+                files: 0,
+            },
+            notify,
+            last: Instant::now(),
+            visited: 0,
+        })
+    }
+    fn visit(&mut self, remote: &str, depth: usize) -> Result<(), String> {
+        self.check()?;
+        self.visited += 1;
+        if self.visited > 10_000 || depth > 32 {
+            return Err("Transfer exceeds 10000 entries or 32 directory levels".into());
+        }
+        self.progress.file = remote.to_string();
+        self.tick(0, true)
+    }
     fn check(&self) -> Result<(), String> {
         if self.cancel.load(Ordering::Acquire) || self.connection.closed.load(Ordering::Acquire) {
             return Err("Transfer cancelled".into());
@@ -128,27 +172,7 @@ pub async fn ssh_transfer(
         .transfer_slots
         .try_acquire()
         .map_err(|_| "A transfer is already running on this connection")?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut transfers = connection.transfers.lock().unwrap();
-        if transfers.contains_key(&request.task_id) {
-            return Err("Transfer is already running".into());
-        }
-        transfers.insert(request.task_id.clone(), cancel.clone());
-    }
-    let mut running = Running {
-        connection: connection.clone(),
-        cancel,
-        progress: Progress {
-            task_id: request.task_id.clone(),
-            file: String::new(),
-            bytes: 0,
-            files: 0,
-        },
-        notify: on_progress,
-        last: Instant::now(),
-        visited: 0,
-    };
+    let mut running = Running::start(&connection, &request.task_id, on_progress)?;
     let local_check = local_directory.clone();
     crate::modules::fs::blocking(move || {
         if !files::ensure_plain_local(&local_check)?.is_dir() {
@@ -172,27 +196,13 @@ pub async fn ssh_transfer(
         })
         .collect();
     while let Some((local, remote, depth)) = queue.pop() {
-        running.check()?;
-        running.visited += 1;
-        if running.visited > 10_000 || depth > 32 {
-            return Err("Transfer exceeds 10000 entries or 32 directory levels".into());
-        }
-        running.progress.file = remote.clone();
-        running.tick(0, true)?;
+        running.visit(&remote, depth)?;
         if request.direction == "upload" {
             let check = local.clone();
             let metadata =
                 crate::modules::fs::blocking(move || files::ensure_plain_local(&check)).await?;
             if metadata.is_dir() {
-                match deadline(sftp.symlink_metadata(&remote)).await {
-                    Ok(metadata) if metadata.file_type().is_dir() => {}
-                    Ok(_) => {
-                        return Err(format!("Destination is not a regular directory: {remote}"))
-                    }
-                    Err(_) => {
-                        deadline(sftp.create_dir(&remote)).await?;
-                    }
-                }
+                ensure_remote_dir(sftp, &remote).await?;
                 let read = local.clone();
                 let names = crate::modules::fs::blocking(move || {
                     let mut names = Vec::new();
@@ -222,44 +232,18 @@ pub async fn ssh_transfer(
                     ));
                 }
             } else {
-                if deadline(sftp.try_exists(&remote)).await? && !request.overwrite {
-                    return Err(format!(
-                        "Destination exists: {remote}. Enable overwrite to replace it."
-                    ));
-                }
-                if let Ok(metadata) = deadline(sftp.symlink_metadata(&remote)).await {
-                    if !metadata.file_type().is_file() {
-                        return Err("Cannot overwrite a directory or symbolic link".into());
-                    }
-                }
-                let mut random = [0u8; 8];
-                getrandom::fill(&mut random).map_err(|e| e.to_string())?;
-                let temporary = format!("{remote}.awei-{}.part", u64::from_le_bytes(random));
-                let mut output = deadline(sftp.open_with_flags(
-                    &temporary,
-                    OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                ))
+                let mut input = tokio::fs::File::open(&local)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                write_remote(
+                    &mut running,
+                    sftp,
+                    &mut input,
+                    &remote,
+                    request.overwrite,
+                    None,
+                )
                 .await?;
-                let result = async {
-                    let mut input = tokio::fs::File::open(&local)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    running.copy(&mut input, &mut output).await?;
-                    deadline(output.shutdown()).await?;
-                    running.check()?;
-                    commit_upload(sftp, &temporary, &remote, request.overwrite).await
-                }
-                .await;
-                if let Err(error) = result {
-                    let _ = deadline(output.shutdown()).await;
-                    drop(output);
-                    if let Err(cleanup) = deadline(sftp.remove_file(&temporary)).await {
-                        if deadline(sftp.try_exists(&temporary)).await.unwrap_or(true) {
-                            return Err(format!("{error}; cannot confirm cleanup of temporary file {temporary}: {cleanup}"));
-                        }
-                    }
-                    return Err(error);
-                }
                 running.progress.files += 1;
             }
         } else {
@@ -338,6 +322,196 @@ pub async fn ssh_transfer(
         running.tick(0, true)?;
     }
     Ok(running.progress.clone())
+}
+
+/// Copies files between directories of one server. SFTP has no portable copy
+/// request, so the content passes through this machine.
+#[tauri::command]
+pub async fn ssh_remote_copy(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, SshState>,
+    id: u32,
+    request: RemoteCopy,
+    on_progress: tauri::ipc::Channel<Progress>,
+) -> Result<Progress, String> {
+    main_only(&window)?;
+    remote_copy(state.connection(id)?, request, on_progress).await
+}
+
+async fn remote_copy(
+    connection: Arc<Connection>,
+    request: RemoteCopy,
+    on_progress: tauri::ipc::Channel<Progress>,
+) -> Result<Progress, String> {
+    if request.task_id.is_empty()
+        || request.task_id.len() > 100
+        || request.names.is_empty()
+        || request.names.len() > 1000
+    {
+        return Err("Invalid transfer request".into());
+    }
+    files::path(&request.source_directory)?;
+    files::path(&request.directory)?;
+    for name in &request.names {
+        files::remote_name(name)?;
+    }
+    let _slot = connection
+        .transfer_slots
+        .try_acquire()
+        .map_err(|_| "A transfer is already running on this connection")?;
+    let mut running = Running::start(&connection, &request.task_id, on_progress)?;
+    let sftp = connection.sftp().await?;
+    let source_directory = deadline(sftp.canonicalize(&request.source_directory)).await?;
+    let directory = deadline(sftp.canonicalize(&request.directory)).await?;
+    let duplicate = source_directory == directory;
+    let mut queue = Vec::new();
+    for name in request.names.iter().rev() {
+        let source = files::remote_join(&source_directory, name);
+        if directory == source || directory.starts_with(&format!("{source}/")) {
+            return Err(format!("不能把目录复制到它自己里面：{name}"));
+        }
+        let target = if duplicate {
+            duplicate_target(sftp, &directory, name).await?
+        } else {
+            files::remote_join(&directory, name)
+        };
+        queue.push((source, target, 0));
+    }
+    while let Some((source, target, depth)) = queue.pop() {
+        running.visit(&target, depth)?;
+        let metadata = deadline(sftp.symlink_metadata(&source)).await?;
+        let mode = metadata.permissions.map(|mode| mode & 0o777);
+        if metadata.file_type().is_dir() {
+            if ensure_remote_dir(sftp, &target).await? {
+                if let Some(mode) = mode {
+                    set_mode(sftp, &target, mode | 0o700).await?;
+                }
+            }
+            let listing = files::remote_list(&connection, &source).await?;
+            if queue.len() + listing.entries.len() + running.visited > 10_000 {
+                return Err("Transfer exceeds 10000 entries".into());
+            }
+            for entry in listing.entries.into_iter().rev() {
+                queue.push((
+                    files::remote_join(&source, &entry.name),
+                    files::remote_join(&target, &entry.name),
+                    depth + 1,
+                ));
+            }
+        } else if metadata.file_type().is_file() {
+            let mut input = deadline(sftp.open(&source)).await?;
+            let overwrite = request.overwrite && !duplicate;
+            write_remote(&mut running, sftp, &mut input, &target, overwrite, mode).await?;
+            deadline(input.shutdown()).await?;
+            running.progress.files += 1;
+        } else {
+            return Err(format!(
+                "Symbolic links and special files are not transferred: {source}"
+            ));
+        }
+        running.tick(0, true)?;
+    }
+    Ok(running.progress.clone())
+}
+
+async fn duplicate_target(
+    sftp: &russh_sftp::client::SftpSession,
+    directory: &str,
+    name: &str,
+) -> Result<String, String> {
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    for index in 1..100 {
+        let suffix = if index == 1 {
+            " - 副本".to_string()
+        } else {
+            format!(" - 副本 ({index})")
+        };
+        let target = files::remote_join(directory, &format!("{stem}{suffix}{extension}"));
+        if !deadline(sftp.try_exists(&target)).await? {
+            return Ok(target);
+        }
+    }
+    Err(format!("副本过多，请先整理：{name}"))
+}
+
+async fn set_mode(
+    sftp: &russh_sftp::client::SftpSession,
+    path: &str,
+    mode: u32,
+) -> Result<(), String> {
+    let mut attributes = FileAttributes::empty();
+    attributes.permissions = Some(mode);
+    deadline(sftp.set_metadata(path, attributes)).await
+}
+
+/// Returns whether the directory had to be created.
+async fn ensure_remote_dir(
+    sftp: &russh_sftp::client::SftpSession,
+    remote: &str,
+) -> Result<bool, String> {
+    match deadline(sftp.symlink_metadata(remote)).await {
+        Ok(metadata) if metadata.file_type().is_dir() => Ok(false),
+        Ok(_) => Err(format!("Destination is not a regular directory: {remote}")),
+        Err(_) => {
+            deadline(sftp.create_dir(remote)).await?;
+            Ok(true)
+        }
+    }
+}
+
+async fn write_remote(
+    running: &mut Running,
+    sftp: &russh_sftp::client::SftpSession,
+    input: &mut (impl tokio::io::AsyncRead + Unpin),
+    remote: &str,
+    overwrite: bool,
+    mode: Option<u32>,
+) -> Result<(), String> {
+    if deadline(sftp.try_exists(remote)).await? && !overwrite {
+        return Err(format!(
+            "Destination exists: {remote}. Enable overwrite to replace it."
+        ));
+    }
+    if let Ok(metadata) = deadline(sftp.symlink_metadata(remote)).await {
+        if !metadata.file_type().is_file() {
+            return Err("Cannot overwrite a directory or symbolic link".into());
+        }
+    }
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+    let temporary = format!("{remote}.awei-{}.part", u64::from_le_bytes(random));
+    let mut output = deadline(sftp.open_with_flags(
+        &temporary,
+        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+    ))
+    .await?;
+    let result = async {
+        // Before the content, so a private file is never briefly readable.
+        if let Some(mode) = mode {
+            set_mode(sftp, &temporary, mode).await?;
+        }
+        running.copy(input, &mut output).await?;
+        deadline(output.shutdown()).await?;
+        running.check()?;
+        commit_upload(sftp, &temporary, remote, overwrite).await
+    }
+    .await;
+    if let Err(error) = result {
+        let _ = deadline(output.shutdown()).await;
+        drop(output);
+        if let Err(cleanup) = deadline(sftp.remove_file(&temporary)).await {
+            if deadline(sftp.try_exists(&temporary)).await.unwrap_or(true) {
+                return Err(format!(
+                    "{error}; cannot confirm cleanup of temporary file {temporary}: {cleanup}"
+                ));
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 async fn commit_upload(

@@ -2206,6 +2206,7 @@ pub fn list_branches(
         &repo_root.git_path,
         [
             "branch",
+            "--sort=-committerdate",
             "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)",
         ],
     ) {
@@ -2234,7 +2235,12 @@ pub fn list_branches(
     if let Ok(lines) = git_stdout_lines(
         &repo_root.workspace,
         &repo_root.git_path,
-        ["branch", "--remotes", "--format=%(refname:short)"],
+        [
+            "branch",
+            "--remotes",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+        ],
     ) {
         let local_names: std::collections::HashSet<String> = branches
             .iter()

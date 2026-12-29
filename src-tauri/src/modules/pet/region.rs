@@ -8,6 +8,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 pub(super) struct Shape(Vec<(i32, i32, i32, i32)>);
 
 impl Shape {
+    pub(super) fn hidden() -> Self {
+        Self(Vec::new())
+    }
+
     pub(super) fn new(layout: &Layout, scale: f64) -> Result<Self, String> {
         if !scale.is_finite() || scale <= 0.0 {
             return Err("invalid pet scale".into());

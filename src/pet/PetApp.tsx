@@ -1,29 +1,34 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { Menu } from "@tauri-apps/api/menu";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import {
   type PointerEvent,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { labelOf, type PetSession, phaseLabel } from "./agents";
-import { Notification } from "./Notification";
-import { PetLauncher } from "./PetLauncher";
-import { ProjectDots } from "./ProjectDots";
+import {
+  PET_ACTION_EVENT,
+  PET_VIEW_EVENT,
+  type PetAction,
+  PetView,
+  type PetViewState,
+} from "./PetView";
 import { indicatorLabel, projectIndicators } from "./projectIndicators";
 import { usePetBubble } from "./usePetBubble";
 import { usePetDismiss } from "./usePetDismiss";
 import { usePetNotice } from "./usePetNotice";
 import { usePetReminder } from "./usePetReminder";
 import { usePetSessions } from "./usePetSessions";
-import { usePetVisibility } from "./window";
-
-const ignorePause = () => {};
+import { usePetDocked, usePetVisibility } from "./window";
 
 export function PetApp() {
   const { visible, epoch } = usePetVisibility();
+  const docked = usePetDocked();
   const scope = useMemo(() => ({ visible, epoch }), [visible, epoch]);
   const latestScope = useRef(scope);
   latestScope.current = scope;
@@ -73,7 +78,7 @@ export function PetApp() {
     visible,
     epoch,
     bubble.notification,
-    () => menuGate.current || dragGate.current,
+    () => docked || menuGate.current || dragGate.current,
     dismiss,
   );
   const fail = (text: string) => {
@@ -107,6 +112,7 @@ export function PetApp() {
   const activate = () => {
     if (actionError) setError(null);
     else if (reminder.shown) void reminder.dismiss();
+    else if (docked && !notice.session) void contextMenu(projects.length > 0);
     else void reveal(notice.session);
   };
   const startDrag = useCallback(
@@ -148,11 +154,15 @@ export function PetApp() {
               action: () => void reveal(project.session),
             }))
           : [
-              {
-                id: "awei-work:pet:terminal",
-                text: "打开终端",
-                action: () => void reveal(),
-              },
+              ...(docked
+                ? []
+                : [
+                    {
+                      id: "awei-work:pet:terminal",
+                      text: "打开终端",
+                      action: () => void reveal(),
+                    },
+                  ]),
               {
                 id: "awei-work:pet:projects",
                 text: "打开对话",
@@ -193,7 +203,8 @@ export function PetApp() {
             ],
       });
       if (latestScope.current === scope) setError(null);
-      await menu.popup();
+      const owner = docked ? await Window.getByLabel("main") : null;
+      await menu.popup(undefined, owner ?? undefined);
     } catch {
       fail("无法打开菜单，请重试。");
     } finally {
@@ -204,80 +215,102 @@ export function PetApp() {
       void checkFocus();
     }
   };
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: This group contains window actions and notices, not form fields.
-    <div
-      className="pet-window"
-      role="group"
-      aria-label="桌面宠物"
-      data-below={bubble.styles.below}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.repeat && bubble.notification) {
-          event.preventDefault();
-          event.stopPropagation();
-          dismiss();
-        }
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        void contextMenu();
-      }}
-    >
-      {bubble.notification && actionError ? (
-        <Notification
-          style={bubble.styles.notice}
-          sentence={actionError}
-          pending={false}
-          onOpen={() => setError(null)}
-          onDismiss={() => setError(null)}
-          onPause={ignorePause}
-        />
-      ) : bubble.notification && reminder.shown ? (
-        <Notification
-          style={bubble.styles.notice}
-          sentence={reminder.shown.text}
-          reminder
-          pending={reminder.pending}
-          onOpen={() => void reminder.dismiss()}
-          onDismiss={() => void reminder.dismiss()}
-          onPause={reminder.setPaused}
-        />
-      ) : bubble.notification && notice.session ? (
-        <Notification
-          style={bubble.styles.notice}
-          sentence={notice.sentence}
-          pending={revealing}
-          onOpen={() => void reveal(notice.session)}
-          onDismiss={notice.dismiss}
-          onPause={notice.setPaused}
-        />
-      ) : null}
-      <div
-        className="pet-companion"
-        data-phase={phase}
-        style={bubble.styles.icon}
-      >
-        <PetLauncher
-          phase={phase}
-          pending={revealing}
-          label={
-            actionError || reminder.shown
-              ? "关闭提醒"
-              : notice.session
-                ? "打开对应对话"
-                : "打开主窗口"
+  const view: PetViewState = {
+    phase,
+    projects,
+    pending: revealing,
+    dotsPending: revealing || roster.contextPending,
+    stale: !!roster.error,
+    label:
+      actionError || reminder.shown
+        ? "关闭提醒"
+        : notice.session
+          ? "打开对应对话"
+          : docked
+            ? "打开项目菜单"
+            : "打开主窗口",
+    bubble: actionError
+      ? { kind: "error", sentence: actionError, pending: false }
+      : reminder.shown
+        ? {
+            kind: "reminder",
+            sentence: reminder.shown.text,
+            pending: reminder.pending,
           }
-          onActivate={activate}
-          onDrag={(event) => void startDrag(event)}
-        />
-        <ProjectDots
-          projects={projects}
-          pending={revealing || roster.contextPending}
-          stale={!!roster.error}
-          onSelect={(session) => void reveal(session)}
-          onMore={() => void contextMenu(true)}
-        />
-      </div>
-    </div>
+        : notice.session
+          ? { kind: "notice", sentence: notice.sentence, pending: revealing }
+          : null,
+  };
+  const act = (action: PetAction) => {
+    switch (action.type) {
+      case "sync":
+        void emitTo("main", PET_VIEW_EVENT, view);
+        break;
+      case "activate":
+        activate();
+        break;
+      case "open":
+        if (action.kind === "error") setError(null);
+        else if (action.kind === "reminder") void reminder.dismiss();
+        else if (notice.session) void reveal(notice.session);
+        break;
+      case "close":
+        if (action.kind === "error") setError(null);
+        else if (action.kind === "reminder") void reminder.dismiss();
+        else notice.dismiss();
+        break;
+      case "pause":
+        if (action.kind === "reminder") reminder.setPaused(action.paused);
+        else if (action.kind === "notice") notice.setPaused(action.paused);
+        break;
+      case "select": {
+        const project = projects.find((item) => item.key === action.key);
+        if (project) void reveal(project.session);
+        break;
+      }
+      case "menu":
+        void contextMenu(action.projectsOnly);
+        break;
+      case "dismiss":
+        dismiss();
+        break;
+    }
+  };
+  const latestAct = useRef(act);
+  latestAct.current = act;
+  const send = useCallback(
+    (action: PetAction) => latestAct.current(action),
+    [],
+  );
+  useEffect(() => {
+    let alive = true;
+    let release: (() => void) | undefined;
+    void listen<PetAction>(PET_ACTION_EVENT, ({ payload }) => {
+      if (alive) latestAct.current(payload);
+    })
+      .then((off) => {
+        if (alive) release = off;
+        else off();
+      })
+      .catch((error) => console.warn("pet action listener failed:", error));
+    return () => {
+      alive = false;
+      release?.();
+    };
+  }, []);
+  const snapshot = JSON.stringify(view);
+  useEffect(() => {
+    if (docked && snapshot) latestAct.current({ type: "sync" });
+  }, [docked, snapshot]);
+  if (docked) return null;
+  return (
+    <PetView
+      view={bubble.notification ? view : { ...view, bubble: null }}
+      below={bubble.styles.below}
+      iconStyle={bubble.styles.icon}
+      noticeStyle={bubble.styles.notice}
+      onAction={send}
+      onDrag={(event) => void startDrag(event)}
+    />
   );
 }

@@ -21,6 +21,8 @@ type Props = {
   spaceId: string;
   project: TerminalTab | null;
   activeId: number;
+  /** False while an SSH window covers the project, so nothing here is current. */
+  current: boolean;
   onSelect: (id: number) => void;
   onClose: (id: number) => void;
   onOverflow: (spaceId: string, ownerId: number | null, ids: number[]) => void;
@@ -34,6 +36,7 @@ export function WindowBar({
   spaceId,
   project,
   activeId,
+  current,
   onSelect,
   onClose,
   onOverflow,
@@ -96,7 +99,7 @@ export function WindowBar({
         type="button"
         disabled={!project}
         onClick={() => project && onSelect(project.id)}
-        aria-current={activeId === project?.id ? "page" : undefined}
+        aria-current={current && activeId === project?.id ? "page" : undefined}
         title={
           project
             ? `返回项目 ${labelFor(project)}\n${project.cwd ?? ""}`
@@ -104,7 +107,7 @@ export function WindowBar({
         }
         className={cn(
           "flex h-7 w-28 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50",
-          activeId === project?.id
+          current && activeId === project?.id
             ? "bg-accent text-foreground"
             : "text-muted-foreground",
         )}
@@ -120,7 +123,7 @@ export function WindowBar({
             key={tab.id}
             className={cn(
               "terax-pill-in group flex h-7 w-32 shrink-0 items-center rounded-md px-1 text-[11px]",
-              activeId === tab.id
+              current && activeId === tab.id
                 ? "bg-accent text-foreground"
                 : "text-muted-foreground hover:bg-accent/60",
             )}
@@ -129,7 +132,7 @@ export function WindowBar({
               ref={tab.id === visibleWindowId ? visibleWindowRef : undefined}
               type="button"
               onClick={() => onSelect(tab.id)}
-              aria-current={activeId === tab.id ? "page" : undefined}
+              aria-current={current && activeId === tab.id ? "page" : undefined}
               title={"path" in tab ? tab.path : labelFor(tab)}
               className="flex h-full min-w-0 flex-1 items-center gap-1 outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >

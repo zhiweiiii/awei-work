@@ -294,6 +294,7 @@ pub fn run() {
             ssh::files::ssh_mkdir,
             ssh::files::ssh_rename,
             ssh::transfer::ssh_transfer,
+            ssh::transfer::ssh_remote_copy,
             ssh::transfer::ssh_transfer_cancel,
             pty::pty_open,
             pty::pty_agent_session,
@@ -332,6 +333,7 @@ pub fn run() {
             pet::open_pet_window,
             pet::close_pet_window,
             pet::pet_window_open,
+            pet::dock::pet_docked,
             pet::reminders::pet_reminders,
             pet::reminders::pet_dismiss_reminder,
             sessions::agent_sessions,
@@ -351,6 +353,7 @@ pub fn run() {
             fs::clipboard::fs_save_clipboard_image,
             fs::pick::fs_pick_folder,
             fs::clipboard::fs_clipboard_file_paths,
+            fs::clipboard::fs_clipboard_write_files,
             fs::mutate::fs_create_file,
             fs::mutate::fs_create_dir,
             fs::mutate::fs_rename,
@@ -451,8 +454,11 @@ pub fn run() {
                     ref label,
                     event: tauri::WindowEvent::Focused(focused),
                     ..
-                } if label == "main" => {
-                    pet::context_changed(app, Some(focused));
+                } => {
+                    if label == "main" {
+                        pet::context_changed(app, Some(focused));
+                    }
+                    pet::dock::refresh(app);
                 }
                 // Auxiliary windows must not keep the process alive after main closes.
                 tauri::RunEvent::WindowEvent {
