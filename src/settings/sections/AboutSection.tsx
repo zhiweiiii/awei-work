@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import { useUpdater } from "@/modules/updater";
-import { isManualUpdate } from "@/modules/updater/useUpdater";
 import { GithubIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { getName, getVersion } from "@tauri-apps/api/app";
@@ -44,9 +43,9 @@ export function AboutSection() {
           : downloading
             ? "下载中…"
             : ready
-              ? "重启以完成安装"
+              ? "正在安装…"
               : available
-                ? `${isManualUpdate(status.update) ? "下载" : "安装"} v${status.update.version}`
+                ? `更新到 v${status.update.version}`
                 : "检查更新";
   const onUpdateClick = () => {
     if (available) void install();

@@ -529,7 +529,7 @@ export default function App() {
     handlePathDeleted,
   } = useTabCloseGuards({ tabs, disposeTab });
 
-  const { pendingAppClose, confirmAppClose, cancelAppClose, prepareUpdate } =
+  const { pendingAppClose, confirmAppClose, cancelAppClose, updateGuard } =
     useAppCloseGuard(tabsRef, flushSpaces);
 
   useEffect(() => {
@@ -2155,7 +2155,7 @@ export default function App() {
             }}
           />
 
-          <UpdaterDialog beforeInstall={prepareUpdate} />
+          <UpdaterDialog guard={updateGuard} />
 
           <CloseDialogs
             tabs={tabs}

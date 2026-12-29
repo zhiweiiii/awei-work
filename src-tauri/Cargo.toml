@@ -1,6 +1,6 @@
 [package]
 name = "awei-work"
-version = "1.4.2"
+version = "1.4.3"
 description = "awei-work, a terminal-first workspace for Claude Code and Codex"
 authors = ["zhiweiiii", "crynta"]
 license = "Apache-2.0"
@@ -44,7 +44,6 @@ shared_child = "1"
 tauri-plugin-log = "2"
 tauri-plugin-os = "2"
 tauri-plugin-store = "2"
-tauri-plugin-process = "2"
 tokio = { version = "1", default-features = false, features = [
 	"rt",
 	"rt-multi-thread",
@@ -54,10 +53,10 @@ tokio = { version = "1", default-features = false, features = [
 	"fs",
 	"io-util",
 ] }
-# The Claude gateway's upstream half. All three are already linked through
-# tauri-plugin-updater, so declaring them costs no extra binary weight.
+# The Claude gateway's upstream half and the update download.
 reqwest = { version = "0.13", default-features = false, features = [
 	"json",
+	"rustls-no-provider",
 	"stream",
 ] }
 futures-util = "0.3"
@@ -89,6 +88,7 @@ windows = { version = "0.61.3", features = [
 	"Win32_UI_Shell",
 	"Win32_UI_Shell_Common",
 ] }
+winreg = "0.55"
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",
 	"Win32_Graphics_Gdi",
@@ -110,7 +110,6 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-autostart = "2"
-tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
 
 [profile.dev]

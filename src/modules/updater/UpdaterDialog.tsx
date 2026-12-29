@@ -8,7 +8,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { isManualUpdate, useUpdater } from "@/modules/updater/useUpdater";
+import {
+  type InstallGuard,
+  RELEASES_URL,
+  useUpdater,
+} from "@/modules/updater/useUpdater";
+import type { AppCloseBlocker } from "@/app/hooks/useAppCloseGuard";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 import { errorToast } from "@/lib/errorToast";
@@ -19,12 +25,16 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function UpdaterDialog({
-  beforeInstall,
-}: {
-  beforeInstall: () => Promise<void>;
-}) {
-  const { status, check, install, dismiss } = useUpdater({ beforeInstall });
+function describeBlocker({ dirtyEditors, busyTerminal }: AppCloseBlocker) {
+  const reasons = [
+    dirtyEditors > 0 && `${dirtyEditors} 个文件还没保存，未保存的改动会丢失`,
+    busyTerminal && "有终端任务正在运行，更新会中断它",
+  ].filter(Boolean);
+  return `${reasons.join("；")}。`;
+}
+
+export function UpdaterDialog({ guard }: { guard: InstallGuard }) {
+  const { status, check, install, dismiss } = useUpdater({ guard });
 
   useEffect(() => {
     let disposed = false;
@@ -52,10 +62,9 @@ export function UpdaterDialog({
 
   if (!open) return null;
 
-  const update = status.kind === "available" ? status.update : null;
+  const available = status.kind === "available" ? status : null;
   const downloading = status.kind === "downloading";
   const ready = status.kind === "ready";
-  const manual = update !== null && isManualUpdate(update);
 
   const progress =
     downloading && status.contentLength
@@ -79,20 +88,20 @@ export function UpdaterDialog({
                 ? "正在安装更新"
                 : downloading
                   ? "正在下载更新"
-                  : `发现新版本 ${update?.version}`}
+                  : `发现新版本 ${available?.update.version}`}
           </DialogTitle>
           <DialogDescription>
             {status.kind === "error"
               ? status.message
               : ready
-                ? "正在启动安装程序，awei-work 将退出。"
+                ? "awei-work 会自动关闭，安装完成后重新打开。"
                 : downloading
                   ? progress !== null
                     ? `${progress.toFixed(0)}% - ${formatBytes(status.downloaded)}`
                     : formatBytes(status.downloaded)
-                  : manual
-                    ? "新版本已发布。打开下载页面安装后，重新启动 awei-work。"
-                    : update?.body || "新版本可以安装。"}
+                  : available?.blocker
+                    ? describeBlocker(available.blocker)
+                    : "点击更新后会自动下载、安装并重新打开。"}
           </DialogDescription>
         </DialogHeader>
 
@@ -116,9 +125,21 @@ export function UpdaterDialog({
 
         <DialogFooter>
           {status.kind === "error" && (
-            <Button size="sm" onClick={dismiss}>
-              关闭
-            </Button>
+            <>
+              <Button variant="ghost" size="sm" onClick={dismiss}>
+                关闭
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  void openUrl(RELEASES_URL).catch((error) =>
+                    errorToast("打开链接失败", error),
+                  )
+                }
+              >
+                打开下载页面
+              </Button>
+            </>
           )}
           {status.kind === "available" && (
             <>
@@ -126,7 +147,7 @@ export function UpdaterDialog({
                 稍后
               </Button>
               <Button size="sm" onClick={() => void install()}>
-                {manual ? "打开下载页面" : "安装并重启"}
+                {available?.blocker ? "仍然更新" : "立即更新"}
               </Button>
             </>
           )}

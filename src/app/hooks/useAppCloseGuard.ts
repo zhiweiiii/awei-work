@@ -4,6 +4,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -25,6 +26,16 @@ export type AppCloseBlocker = {
   busyTerminal: boolean;
 };
 
+async function findCloseBlocker(tabs: Tab[]): Promise<AppCloseBlocker | null> {
+  const busyTerminal = await anyTerminalBusy(tabs);
+  const dirtyEditors = tabs.filter(
+    (tab) => tab.kind === "editor" && tab.dirty,
+  ).length;
+  return dirtyEditors > 0 || busyTerminal
+    ? { dirtyEditors, busyTerminal }
+    : null;
+}
+
 export function useAppCloseGuard(
   tabsRef: RefObject<Tab[]>,
   beforeClose: () => Promise<void>,
@@ -44,12 +55,9 @@ export function useAppCloseGuard(
       try {
         await beforeCloseRef.current();
         if (!confirmed) {
-          const busyTerminal = await anyTerminalBusy(tabsRef.current);
-          const dirtyEditors = tabsRef.current.filter(
-            (tab) => tab.kind === "editor" && tab.dirty,
-          ).length;
-          if (dirtyEditors > 0 || busyTerminal) {
-            setPendingAppClose({ dirtyEditors, busyTerminal });
+          const blocker = await findCloseBlocker(tabsRef.current);
+          if (blocker) {
+            setPendingAppClose(blocker);
             return;
           }
         }
@@ -98,19 +106,18 @@ export function useAppCloseGuard(
 
   const cancelAppClose = useCallback(() => setPendingAppClose(null), []);
 
-  const prepareUpdate = useCallback(async () => {
-    if (closing.current || disposedRef.current)
-      throw new Error("窗口正在关闭，请稍后重试更新");
-    await beforeCloseRef.current();
-    const busyTerminal = await anyTerminalBusy(tabsRef.current);
-    const dirtyEditors = tabsRef.current.some(
-      (tab) => tab.kind === "editor" && tab.dirty,
-    );
-    if (disposedRef.current || closing.current)
-      throw new Error("窗口正在关闭，已取消更新安装");
-    if (dirtyEditors || busyTerminal)
-      throw new Error("请先保存所有文件并结束终端任务，再安装更新");
-  }, [tabsRef]);
+  const updateGuard = useMemo(
+    () => ({
+      findBlocker: () => findCloseBlocker(tabsRef.current),
+      prepare: async () => {
+        if (closing.current || disposedRef.current)
+          throw new Error("窗口正在关闭，请稍后重试更新");
+        await beforeCloseRef.current();
+        await invoke("lsp_shutdown_all");
+      },
+    }),
+    [tabsRef],
+  );
 
-  return { pendingAppClose, confirmAppClose, cancelAppClose, prepareUpdate };
+  return { pendingAppClose, confirmAppClose, cancelAppClose, updateGuard };
 }

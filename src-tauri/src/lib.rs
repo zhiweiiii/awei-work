@@ -1,8 +1,8 @@
 pub mod modules;
 
 use modules::{
-    dsh, fs, gateway, git, history, lsp, pet, pty, schedule, sessions, shell, ssh, usage, web,
-    workspace,
+    dsh, fs, gateway, git, history, lsp, pet, pty, schedule, sessions, shell, ssh, updater, usage,
+    web, workspace,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -232,8 +232,6 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
     builder
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         // Skip restoring VISIBLE — frontend calls window.show() after first
         // paint so the user never sees a transparent window-shadow flash on
         // Windows/Linux.
@@ -441,6 +439,8 @@ pub fn run() {
             get_launch_files,
             get_launch_command,
             open_settings_window,
+            updater::update_download,
+            updater::update_install,
             history::history_suggest,
             history::history_commands,
             history::history_record,

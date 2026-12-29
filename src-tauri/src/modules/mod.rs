@@ -13,6 +13,7 @@ pub mod sessions;
 pub mod shell;
 pub mod ssh;
 pub mod transcript;
+pub mod updater;
 pub mod usage;
 pub mod web;
 pub mod workspace;

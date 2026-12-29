@@ -7,6 +7,7 @@
 | 接口 | 用途 |
 | --- | --- |
 | `launch(exePath, args = [])` | 用完整 `.exe` 路径和独立参数数组启动本机程序，不拼 shell |
+| `launch(filePath)` | 打开 `.rdp`、快捷方式等文件，效果与双击相同，不支持参数 |
 | `username` / `password` | 当前连接的用户名和本次取得的密码；凭据通过管道传递，不写入代码或命令行 |
 | `log(...values)` | 更新连接执行信息，console 常用方法也接入此处 |
 | `sleep(ms)` | 等待，最长5分钟 |
@@ -15,6 +16,14 @@
 export default async ({ launch, log }) => {
   await launch("C:/Windows/System32/notepad.exe", []);
   log("Done");
+};
+```
+
+打开远程桌面时，新建动态执行代码，选模板“打开 RDP 文件或快捷方式”，把路径换成自己的文件即可；`String.raw` 里可以直接粘贴带反斜杠的 Windows 路径。放在设置了前置代码（例如 VPN）的分组里，会先等前置代码成功再打开。
+
+```js
+export default async ({ launch }) => {
+  await launch(String.raw`D:\Desktop\example.rdp`);
 };
 ```
 

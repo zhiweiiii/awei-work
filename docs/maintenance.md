@@ -38,13 +38,13 @@ Web 手机桥接是远程 shell，必须设置个人密码，并放在可信网�
 
 ## 构建与版本
 
-统一用仓库包装器 `pnpm tauri build`，不绕过 `scripts/tauri.mjs`。默认只生成 Windows x64 NSIS 手动安装包，不生成 MSI 或未配置签名的更新产物。
+统一用仓库包装器 `pnpm tauri build`，不绕过 `scripts/tauri.mjs`。默认只生成 Windows x64 NSIS 安装包，不生成 MSI。
 
 本机打包时，包装器对源码、配置及二进制资源生成指纹。相对上一次成功打包发生变化时自动递增 patch，同步 package.json、Cargo.toml、Cargo.lock 和 tauri.conf.json，失败时回滚清单。`.terax-package-state.json` 为忽略的本机状态。Actions 使用提交中的版本，版本标签须与四份清单一致。
 
-安装包位于 `src-tauri/target/release/bundle/nsis/`。NSIS 为 perMachine，首次安装可选目录，后续恢复原目录；需要提权安装不代表日常运行必须管理员权限。
+安装包位于 `src-tauri/target/release/bundle/nsis/`。NSIS 为 currentUser，默认装到 `%LOCALAPPDATA%\awei-work`，不需要管理员权限，更新时不弹提权。1.4.2 及更早为 perMachine；`installer-hooks.nsh` 在首次安装时调用旧卸载程序移除旧版（只弹一次提权，不清理用户数据），并把开机启动指向新位置。
 
-安装器直接覆盖更新，不再询问是否卸载旧版；同版本重装也直接覆盖，更新不调用旧卸载程序或清理用户数据。升级前保存文件并退出旧版本，运行检测仍会提示关闭程序。系统中的正常卸载入口保留。自定义 `src-tauri/installer.nsi` 基于 Tauri CLI 2.11.4 官方模板，移除维护选择页及旧版卸载分支；升级 Tauri CLI 时需对照该版本模板同步运行检测、WebView2、快捷方式和卸载行为。
+安装器直接覆盖更新，不再询问是否卸载旧版；同版本重装也直接覆盖，除上述一次迁移外，更新不调用旧卸载程序，也不清理用户数据。升级前保存文件并退出旧版本，运行检测仍会提示关闭程序。系统中的正常卸载入口保留。自定义 `src-tauri/installer.nsi` 基于 Tauri CLI 2.11.4 官方模板，移除维护选择页及旧版卸载分支；升级 Tauri CLI 时需对照该版本模板同步运行检测、WebView2、快捷方式和卸载行为。
 
 ## 正式发布
 
@@ -55,11 +55,11 @@ Web 手机桥接是远程 shell，必须设置个人密码，并放在可信网�
 
 正式发布以版本标签为准。若构建或上传失败，可重跑对应的 Actions。已公开发布的版本使用新版本号更新，原标签和附件保留。可继续使用本机打包生成供本机安装的包。
 
-更新器默认检查本仓库 `zhiweiiii/awei-work` 的正式 NSIS，并打开手动下载页。失败显示错误，不伪装已是最新。
+每次启动检查本仓库 `zhiweiiii/awei-work` 的正式 Release。点「立即更新」后由 `src-tauri/src/modules/updater.rs` 下载 NSIS 安装包，核对 GitHub 公布的 SHA256，再以 `/P /R /UPDATE` 运行安装程序并重新打开。有未保存文件或终端任务时先说明影响，再确认一次。下载跟随 Windows 系统代理；失败时显示原因并提供下载页面。
 
 项目品牌统一为 awei-work，安装包、辅助命令和源码包名同步更名。应用 bundle id、旧配置键/目录、IPC、shell 环境标识及 Explorer 注册表键保留兼容；否则已有项目、主题、定时任务和窗口记录可能无法读取。旧 `.terax-theme` 文件仍可导入，新文件使用 `.awei-work-theme`；更新检查兼容旧安装包名，不重命名已发布的历史附件。
 
-签名自动更新须同时配置 secret `TAURI_SIGNING_PRIVATE_KEY`、variable `AWEI_WORK_UPDATER_PUBLIC_KEY`，有密码时加 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。工作流生成临时 overlay 并启用 `VITE_AWEI_WORK_SIGNED_UPDATES=true`；兼容旧公钥 variable 和前端环境变量名称。不得沿用上游公钥或 SignPath。安装前主窗口检查未保存文件/前台任务并等待工作区保存，设置窗口不能绕过。当前未完成实际签名渠道验收。
+更新不使用签名密钥，信任来自 HTTPS、固定的仓库地址和 GitHub 公布的摘要；仓库账号须开启两步验证。更新依赖安装包名 `awei-work_<version>_x64-setup.exe` 和 Release 附件摘要，发布流程不能改名。
 
 ## 文档维护
 

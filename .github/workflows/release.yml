@@ -35,42 +35,23 @@ jobs:
       - name: Configure release channel
         id: channel
         shell: pwsh
-        env:
-          SIGNING_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          PUBLIC_KEY: ${{ github.ref_type == 'tag' && (vars.AWEI_WORK_UPDATER_PUBLIC_KEY || vars.TERAX_UPDATER_PUBLIC_KEY) || '' }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $publish = $env:GITHUB_REF_TYPE -eq 'tag'
-          $signed = $publish -and -not [string]::IsNullOrWhiteSpace($env:SIGNING_KEY)
-          $hasPublic = $publish -and -not [string]::IsNullOrWhiteSpace($env:PUBLIC_KEY)
-          if ($signed -ne $hasPublic) { throw 'Configure both signing key and updater public key, or neither' }
-          $config = @{ bundle = @{ createUpdaterArtifacts = $signed } }
-          if ($signed) { $config.plugins = @{ updater = @{ pubkey = $env:PUBLIC_KEY } } }
-          $configPath = Join-Path $env:RUNNER_TEMP "awei-work-release.json"
-          $config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $configPath -Encoding utf8
-          "args=--config `"$($configPath.Replace('\', '/'))`"" | Out-File $env:GITHUB_OUTPUT -Append
-          "signed=$($signed.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append
-          $tag = if ($publish) { $env:GITHUB_REF_NAME } else { '' }
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
           "tag=$tag" | Out-File $env:GITHUB_OUTPUT -Append
       - uses: tauri-apps/tauri-action@v1
         id: build
         env:
           GITHUB_TOKEN: ${{ github.ref_type == 'tag' && secrets.GITHUB_TOKEN || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.channel.outputs.signed == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.channel.outputs.signed == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          VITE_AWEI_WORK_SIGNED_UPDATES: ${{ steps.channel.outputs.signed }}
         with:
           tauriScript: pnpm tauri
-          args: ${{ steps.channel.outputs.args }}
           tagName: ${{ steps.channel.outputs.tag }}
           releaseName: ${{ steps.channel.outputs.tag != '' && 'awei-work __VERSION__' || '' }}
           releaseBody: "Download the Windows NSIS installer from the assets."
           generateReleaseNotes: true
           releaseDraft: true
           prerelease: false
-          uploadUpdaterJson: ${{ steps.channel.outputs.signed == 'true' }}
-          uploadUpdaterSignatures: ${{ steps.channel.outputs.signed == 'true' }}
-          updaterJsonPreferNsis: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
       - name: Verify installer
         id: installer
         shell: pwsh
@@ -104,7 +85,6 @@ jobs:
           INSTALLER_NAME: ${{ steps.installer.outputs.name }}
           INSTALLER_SIZE: ${{ steps.installer.outputs.size }}
           INSTALLER_DIGEST: ${{ steps.installer.outputs.digest }}
-          SIGNED_UPDATE: ${{ steps.channel.outputs.signed }}
         run: |
           if ($env:RELEASE_ID -notmatch '^\d+$') { throw 'Missing release ID' }
           $endpoint = "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID"
@@ -116,11 +96,6 @@ jobs:
           $asset = @($release.assets | Where-Object { $_.name -eq $env:INSTALLER_NAME })
           if ($asset.Count -ne 1 -or $asset[0].size -ne [long]$env:INSTALLER_SIZE -or $asset[0].digest -ne $env:INSTALLER_DIGEST) {
             throw 'Uploaded installer does not match the build'
-          }
-          if ($env:SIGNED_UPDATE -eq 'true') {
-            foreach ($name in @('latest.json', "$env:INSTALLER_NAME.sig")) {
-              if ($name -notin $release.assets.name) { throw "Missing signed update file: $name" }
-            }
           }
           gh api --method PATCH $endpoint -F draft=false -F prerelease=false -f make_latest=true --jq '.html_url'
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release' }

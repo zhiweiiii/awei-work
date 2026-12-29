@@ -78,7 +78,24 @@ fn valid_text(value: &str, max: usize, empty: bool) -> bool {
         && (empty || !value.trim().is_empty())
         && !value.chars().any(char::is_control)
 }
+/// Opens a document or shortcut the way a double click in Explorer does.
+fn open_file(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("找不到文件：{}", path.display()));
+    }
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
 pub(super) fn launch_program(program: String, args: Vec<String>) -> Result<(), String> {
+    let target = PathBuf::from(program.replace('/', "\\"));
+    let executable = target
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    if valid_text(&program, 8192, false) && target.is_absolute() && !executable {
+        if args.iter().any(|arg| !arg.is_empty()) {
+            return Err("只有 .exe 程序支持启动参数".into());
+        }
+        return open_file(&target);
+    }
     SpecialEntry::Program {
         id: "code-launch".into(),
         name: "Program".into(),

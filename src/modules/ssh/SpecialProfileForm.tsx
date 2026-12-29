@@ -11,6 +11,10 @@ const templates = {
   await launch("C:/Windows/System32/notepad.exe", []);
 };
 `,
+  file: `export default async ({ launch }) => {
+  await launch(String.raw\`D:\\Desktop\\example.rdp\`);
+};
+`,
 };
 export function SpecialProfileForm({ editing }: { editing: string }) {
   const groups = useSsh((state) => state.groups);
@@ -236,6 +240,7 @@ export function SpecialProfileForm({ editing }: { editing: string }) {
           </option>
           <option value="blank">空白代码</option>
           <option value="program">启动程序</option>
+          <option value="file">打开 RDP 文件或快捷方式</option>
         </select>
       </div>
       <label className="ssh-field">

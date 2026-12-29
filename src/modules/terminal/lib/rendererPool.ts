@@ -690,6 +690,9 @@ function bindSlot(slot: Slot, p: AcquireParams): void {
   }
 
   setupResizeObserver(slot, p);
+  // WebGL snaps cells to whole device pixels and the DOM renderer does not, so
+  // measuring before it is attached leaves unused columns on the right.
+  attachWebgl(slot);
   slot.fitAddon.fit();
   slot.lastCols = slot.term.cols;
   slot.lastRows = slot.term.rows;
@@ -759,6 +762,7 @@ function rewireSlot(slot: Slot, p: AcquireParams): void {
     p.container.appendChild(slot.host);
   }
   setupResizeObserver(slot, p);
+  attachWebgl(slot);
   slot.fitAddon.fit();
   slot.lastW = p.container.clientWidth;
   slot.lastH = p.container.clientHeight;
@@ -1179,6 +1183,7 @@ export function applyWebglPreference(enabled: boolean): void {
       if (slot.currentLeafId !== null && !slot.parked && !slot.webglAddon) {
         attachWebgl(slot);
         if (slot.webglAddon) {
+          refitSlot(slot);
           try {
             slot.term.refresh(0, slot.term.rows - 1);
           } catch {}
@@ -1187,6 +1192,7 @@ export function applyWebglPreference(enabled: boolean): void {
     } else if (slot.webglAddon) {
       cancelWebglReap(slot);
       disposeSlotWebgl(slot);
+      refitSlot(slot);
     }
   }
 }

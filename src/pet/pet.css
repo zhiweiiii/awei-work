@@ -19,7 +19,8 @@ body:has(#pet-root),
 .pet-embedded {
   position: absolute;
   z-index: 20;
-  right: 18px;
+  /* Clears the terminal scrollbar, which does not scale with the app zoom. */
+  right: calc(24px + 14px / var(--app-zoom, 1));
   bottom: 8px;
   width: 60px;
   height: 78px;
