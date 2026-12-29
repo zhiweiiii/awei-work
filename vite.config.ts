@@ -1,3 +1,6 @@
+import iconSet from "@iconify-json/catppuccin/icons.json" with {
+  type: "json",
+};
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -15,6 +18,43 @@ const analyze = process.env.ANALYZE === "true";
 // `pnpm dev` from paying its transform-tracking overhead on every run.
 const inspectGraph = process.env.INSPECT === "true";
 
+type IconSet = {
+  icons: Record<string, { body: string; width?: number; height?: number }>;
+  aliases?: Record<string, { parent: string }>;
+};
+
+// Serves the file icon set as separate SVG files. Bundled as JSON it added
+// 320 kB of script to every start for the few dozen icons a project shows.
+function fileIcons(): PluginOption {
+  const { icons, aliases = {} }: IconSet = iconSet;
+  const parents = Object.entries(aliases).map(
+    ([name, { parent }]) => [name, icons[parent]] as const,
+  );
+  const files = new Map(
+    [...Object.entries(icons), ...parents].map(
+      ([name, { body, width = 16, height = 16 }]) => [
+        `file-icons/${name}.svg`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
+      ],
+    ),
+  );
+  return {
+    name: "file-icons",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const svg = files.get((req.url ?? "").slice(1));
+        if (!svg) return next();
+        res.setHeader("Content-Type", "image/svg+xml");
+        res.end(svg);
+      });
+    },
+    generateBundle() {
+      for (const [fileName, source] of files)
+        this.emitFile({ type: "asset", fileName, source });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(async ({ mode }): Promise<UserConfig> => ({
   plugins: [
@@ -23,6 +63,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => ({
     }),
     react(),
     tailwindcss(),
+    fileIcons(),
     // Module-graph inspector at /__inspect (who-imports-what, per-plugin
     // transforms). Opt-in via `pnpm dev:inspect`, never in a production build.
     ...(mode === "development" && inspectGraph

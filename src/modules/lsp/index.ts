@@ -8,5 +8,4 @@ export {
   notifyDocumentSaved,
   notifyNavigationSourceChanged,
 } from "./lib/sessionManager";
-export { useLspExtension } from "./lib/useLspExtension";
 export { useJavaProjectIndex } from "./lib/useJavaProjectIndex";

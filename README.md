@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/logo.png" width="80" height="80" alt="awei-work" />
+  <img src="public/logo.svg" width="80" height="80" alt="awei-work" />
   <h1>awei-work</h1>
   <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
   <p><a href="https://github.com/zhiweiiii/awei-work/releases/latest">下载 Windows 版</a> · <a href="#功能一览">功能一览</a> · <a href="docs/README.md">使用与开发文档</a> · <a href="https://github.com/zhiweiiii/awei-work/issues">反馈问题</a></p>

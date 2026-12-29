@@ -43,10 +43,10 @@ export function BlockWatermark({ leafId, subscribe }: Props) {
       )}
     >
       <img
-        src="/logo.png"
+        src="/logo.svg"
         alt=""
         draggable={false}
-        className="size-24 rounded-3xl shadow-lg shadow-black/25"
+        className="size-24 drop-shadow-lg"
       />
       <div className="grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 text-[13px]">
         <Hint label="浏览命令历史" keys="↑" />

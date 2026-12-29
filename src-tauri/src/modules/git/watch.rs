@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use notify::event::ModifyKind;
@@ -63,17 +63,39 @@ fn ignore_rules(root: &Path) -> Gitignore {
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
-fn changed_repos(paths: &HashSet<PathBuf>, repos: &HashMap<String, WatchedRepo>) -> Vec<String> {
-    let mut rules: HashMap<&str, Gitignore> = HashMap::new();
+/// Compiled rules per repository root. Compiling reads and parses several files,
+/// and a build in the tree produces batch after batch.
+type Rules = HashMap<PathBuf, (IgnoreStamp, Gitignore)>;
+type IgnoreStamp = [Option<SystemTime>; 2];
+
+fn ignore_stamp(root: &Path) -> IgnoreStamp {
+    [".gitignore", ".git/info/exclude"]
+        .map(|name| std::fs::metadata(root.join(name)).ok()?.modified().ok())
+}
+
+fn changed_repos(
+    paths: &Paths,
+    repos: &HashMap<String, WatchedRepo>,
+    rules: &mut Rules,
+) -> Vec<String> {
+    rules.retain(|root, (stamp, _)| {
+        repos.values().any(|repo| &repo.root == root) && *stamp == ignore_stamp(root)
+    });
     let mut changed: HashSet<&str> = HashSet::new();
-    for path in paths {
+    for (path, content_only) in paths {
+        // Windows also touches the parent directory's own entry, sometimes
+        // seconds later. The file inside reports itself, so the directory is
+        // only noise.
+        let directory_touch = || *content_only && path.is_dir();
         if let Some((name, _)) = repos.iter().find(|(_, repo)| {
             repo.git_dir
                 .as_ref()
                 .and_then(|dir| path.strip_prefix(dir).ok())
                 .is_some_and(is_git_state)
         }) {
-            changed.insert(name);
+            if !directory_touch() {
+                changed.insert(name);
+            }
             continue;
         }
         let Some((name, repo, relative)) = repos
@@ -87,7 +109,7 @@ fn changed_repos(paths: &HashSet<PathBuf>, repos: &HashMap<String, WatchedRepo>)
             continue;
         }
         if let Ok(state) = relative.strip_prefix(".git") {
-            if is_git_state(state) {
+            if is_git_state(state) && !directory_touch() {
                 changed.insert(name);
             }
             continue;
@@ -95,21 +117,34 @@ fn changed_repos(paths: &HashSet<PathBuf>, repos: &HashMap<String, WatchedRepo>)
         if relative.components().any(|part| part.as_os_str() == ".git") {
             continue;
         }
-        let ignored = rules
-            .entry(name)
-            .or_insert_with(|| ignore_rules(&repo.root))
-            .matched_path_or_any_parents(relative, path.is_dir())
-            .is_ignore();
-        if !ignored {
-            changed.insert(name);
+        let (_, rules) = rules
+            .entry(repo.root.clone())
+            .or_insert_with(|| (ignore_stamp(&repo.root), ignore_rules(&repo.root)));
+        let ignored = |is_dir| {
+            rules
+                .matched_path_or_any_parents(relative, is_dir)
+                .is_ignore()
+        };
+        // Build output is settled by the rules alone; only what is left costs a
+        // trip to the disk.
+        if ignored(false) {
+            continue;
         }
+        if directory_touch() || (path.is_dir() && ignored(true)) {
+            continue;
+        }
+        changed.insert(name);
     }
     changed.into_iter().map(str::to_string).collect()
 }
 
+/// Changed paths, and whether every event for one only reported new content.
+type Paths = HashMap<PathBuf, bool>;
+
 fn drain_loop(rx: mpsc::Receiver<notify::Result<Event>>, app: AppHandle) {
+    let mut rules = Rules::new();
     while let Ok(first) = rx.recv() {
-        let mut paths = HashSet::new();
+        let mut paths = Paths::new();
         let mut rescan = collect(&mut paths, first);
         let deadline = Instant::now() + MAX_WINDOW;
         while Instant::now() < deadline {
@@ -132,7 +167,7 @@ fn drain_loop(rx: mpsc::Receiver<notify::Result<Event>>, app: AppHandle) {
         let changed = if rescan {
             repos.into_keys().collect()
         } else {
-            changed_repos(&paths, &repos)
+            changed_repos(&paths, &repos, &mut rules)
         };
         if !changed.is_empty() {
             let _ = app.emit("git:changed", changed);
@@ -140,21 +175,16 @@ fn drain_loop(rx: mpsc::Receiver<notify::Result<Event>>, app: AppHandle) {
     }
 }
 
-fn collect(paths: &mut HashSet<PathBuf>, event: notify::Result<Event>) -> bool {
+fn collect(paths: &mut Paths, event: notify::Result<Event>) -> bool {
     let Ok(event) = event else { return true };
     if matches!(event.kind, EventKind::Access(_)) {
         return false;
     }
     let rescan = event.need_rescan();
-    // Windows also touches the parent directory's own entry, sometimes seconds
-    // later. The file inside reports itself, so the directory is only noise.
     let content_only = matches!(event.kind, EventKind::Modify(ModifyKind::Any));
-    paths.extend(
-        event
-            .paths
-            .into_iter()
-            .filter(|path| !(content_only && path.is_dir())),
-    );
+    for path in event.paths {
+        *paths.entry(path).or_insert(true) &= content_only;
+    }
     rescan
 }
 

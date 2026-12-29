@@ -21,6 +21,20 @@ export function rememberStatus(key: string, entry: Entry | null): void {
   }
 }
 
+/**
+ * Keep the snapshot already on screen when a re-read says the same thing. An
+ * agent rewriting one file triggers a read every second or so, and a new
+ * object each time would re-render the whole app for nothing.
+ */
+export function settleStatus<T extends GitStatusSnapshot | null | undefined>(
+  current: GitStatusSnapshot | null | undefined,
+  next: T,
+): T {
+  return current && next && JSON.stringify(current) === JSON.stringify(next)
+    ? (current as T)
+    : next;
+}
+
 export function repoFromStatus(status: GitStatusSnapshot): GitRepoInfo {
   return {
     repoRoot: status.repoRoot,

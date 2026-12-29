@@ -1158,6 +1158,7 @@ function attachSession(
           return;
         }
         s.pty = pty;
+        if (!s.visibleNow) observePty(pty.setBackground(true), "visibility");
         if (s.pendingInput) {
           observePty(pty.write(s.pendingInput), "write");
           s.pendingInput = "";
@@ -1227,6 +1228,7 @@ export async function respawnSession(
     return false;
   }
   s.pty = pty;
+  if (!s.visibleNow) observePty(pty.setBackground(true), "visibility");
   if (s.pendingInput) {
     observePty(pty.write(s.pendingInput), "write");
     s.pendingInput = "";
@@ -1416,6 +1418,8 @@ export function useTerminalSession({
   useEffect(() => {
     const s = sessions.get(leafId);
     if (!s) return;
+    if (s.visibleNow !== visible && s.pty)
+      observePty(s.pty.setBackground(!visible), "visibility");
     s.visibleNow = visible;
     s.focusedNow = focused;
     syncLeafInput(leafId, s);

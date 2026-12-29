@@ -1,6 +1,7 @@
 import { formatBytes } from "@/lib/formatBytes";
 import { cn } from "@/lib/utils";
-import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
+import { lspFormatDocument } from "@/modules/lsp";
+import { useLspExtension } from "@/modules/lsp/lib/useLspExtension";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { type WorkspaceEnv, workspaceScopeKey } from "@/modules/workspace";
 import { redo, undo } from "@codemirror/commands";

@@ -1,7 +1,12 @@
 import { type GitRepoHead, type GitStatusSnapshot, native } from "@/lib/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
-import { recallStatus, rememberStatus, repoFromStatus } from "./statusCache";
+import {
+  recallStatus,
+  rememberStatus,
+  repoFromStatus,
+  settleStatus,
+} from "./statusCache";
 
 export type RepoStatusEntry = {
   repoRoot: string;
@@ -96,10 +101,12 @@ export function useRepoStatuses(
       )
         return;
       setOthers((current) => {
-        const values = {
-          ...(current.scope === context.scope ? current.values : {}),
-        };
-        if (status) values[repoRoot] = status;
+        const known = current.scope === context.scope ? current.values : {};
+        const settled = settleStatus(known[repoRoot], status);
+        if (current.scope === context.scope && known[repoRoot] === settled)
+          return current;
+        const values = { ...known };
+        if (settled) values[repoRoot] = settled;
         else delete values[repoRoot];
         return { scope: context.scope, values };
       });
@@ -135,14 +142,22 @@ export function useRepoStatuses(
     )
       return;
     setOthers((current) => {
+      const known = current.scope === context.scope ? current.values : {};
       const values: Record<string, GitStatusSnapshot> = {};
       for (const root of context.roots) {
         const result = collected.get(root);
-        if (result && requestsRef.current.get(root) === result.request) {
-          if (result.status) values[root] = result.status;
-        } else if (current.scope === context.scope && current.values[root])
-          values[root] = current.values[root];
+        const status =
+          result && requestsRef.current.get(root) === result.request
+            ? settleStatus(known[root], result.status)
+            : known[root];
+        if (status) values[root] = status;
       }
+      if (
+        current.scope === context.scope &&
+        Object.keys(known).length === Object.keys(values).length &&
+        Object.keys(values).every((root) => values[root] === known[root])
+      )
+        return current;
       return { scope: context.scope, values };
     });
   }, [nextRequest]);
@@ -172,8 +187,18 @@ export function useRepoStatuses(
         return { scope, values };
       });
     void refreshAll();
-    void activeStatus;
-  }, [enabled, rootKey, scope, key, refreshAll, activeStatus]);
+  }, [enabled, rootKey, scope, key, refreshAll]);
+  useEffect(() => {
+    if (!enabled || rootKey === "") return;
+    const sweep = () => {
+      const now = Date.now();
+      if (now - lastAutoRef.current.at < SECONDARY_REFRESH_THROTTLE_MS) return;
+      lastAutoRef.current = { key, at: now };
+      void refreshAll();
+    };
+    window.addEventListener("focus", sweep);
+    return () => window.removeEventListener("focus", sweep);
+  }, [enabled, rootKey, key, refreshAll]);
   const applyStatus = useCallback(
     (
       repoRoot: string,

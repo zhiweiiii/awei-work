@@ -6,7 +6,7 @@
 
 每个分屏 leaf 对应一个 PTY Session，ID 单调递增、不复用。原生 Session 保存在 `PtyState`，输出通过 Tauri Channel 送桌面，并广播给手机；Rust 不另存屏幕历史。
 
-reader 解析字节及 OSC，flusher 合并输出，waiter 等进程退出；退出通知必须排在尾部输出之后。输出缓冲限 4 MiB，慢手机有界队列不能阻塞 PTY。
+reader 解析字节及 OSC，flusher 合并输出（安静后的首个输出立即发，持续输出约每 12ms 一批；桌面不可见且没有手机查看时约 100ms 一批），waiter 等进程退出；退出通知必须排在尾部输出之后。输出缓冲限 4 MiB，慢手机有界队列不能阻塞 PTY。
 
 Windows ConPTY 创建及 master 最终析构都经 `CONPTY_LIFECYCLE_LOCK` 串行化。每个 shell 与一次性子进程使用 Windows Job Object 回收后代，缺失有效 Job 则启动失败；不能用只杀父进程替代树级回收。
 

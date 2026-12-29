@@ -25,9 +25,13 @@ pub(crate) fn valid_grid(cols: u16, rows: u16) -> bool {
 }
 
 // Flusher coalesces a short window after first-byte arrival so we send chunks,
-// not single bytes. MAX_IDLE is only a safety net for missed signals.
+// not single bytes.
 const FLUSH_COALESCE: Duration = Duration::from_millis(4);
-const FLUSH_MAX_IDLE: Duration = Duration::from_millis(50);
+// Under a steady stream, one flush per screen frame is all anybody can see.
+const FLUSH_FRAME: Duration = Duration::from_millis(12);
+// Nobody is looking at a background terminal; its output only has to be kept.
+const FLUSH_BACKGROUND: Duration = Duration::from_millis(100);
+const FLUSH_BACKGROUND_MAX: usize = 256 * 1024;
 const READ_BUF: usize = 16 * 1024;
 // Cap on buffered-but-not-yet-flushed bytes. On overflow we discard the
 // entire pending buffer and emit an SGR-reset + notice in its place.
@@ -114,6 +118,8 @@ pub struct Session {
     /// phone can put its headless parser into the right mode before replaying
     /// the backlog — otherwise a ring that started mid-TUI parses as a shell.
     in_alt: AtomicBool,
+    /// Not on screen on the desktop, so output may be delivered in larger steps.
+    background: AtomicBool,
     /// End that currently owns the grid, and when it took over.
     owner: Mutex<(SizeOwner, Instant)>,
     /// The live PTY grid, mirrored so viewers can be told without asking the
@@ -233,6 +239,15 @@ impl Session {
         if let Ok(mut killer) = self.killer.lock() {
             let _ = killer.kill();
         }
+    }
+
+    pub fn set_background(&self, background: bool) {
+        self.background.store(background, Ordering::Release);
+    }
+
+    /// A phone watching this terminal counts as somebody looking at it.
+    fn unwatched(&self) -> bool {
+        self.background.load(Ordering::Acquire) && self.web_subs.lock().unwrap().is_empty()
     }
 
     /// Whether the PTY is on the alternate screen right now, so a phone can
@@ -659,6 +674,41 @@ impl Session {
     }
 }
 
+/// Hands pending output to `emit` until `done` is set and nothing is left.
+/// Output after a quiet spell goes out at once, so typing echoes promptly.
+fn flush_loop(
+    (lock, cv): &(Mutex<Vec<u8>>, Condvar),
+    done: &AtomicBool,
+    unwatched: impl Fn() -> bool,
+    mut emit: impl FnMut(Vec<u8>),
+) {
+    let mut last: Option<Instant> = None;
+    loop {
+        {
+            let mut pending = lock.lock().unwrap();
+            while pending.is_empty() {
+                if done.load(Ordering::Acquire) {
+                    return;
+                }
+                pending = cv.wait(pending).unwrap();
+            }
+        }
+        let since = last.map_or(FLUSH_FRAME, |last| last.elapsed());
+        thread::sleep(FLUSH_COALESCE.max(FLUSH_FRAME.saturating_sub(since)));
+        let started = Instant::now();
+        while started.elapsed() < FLUSH_BACKGROUND
+            && !done.load(Ordering::Acquire)
+            && unwatched()
+            && lock.lock().unwrap().len() < FLUSH_BACKGROUND_MAX
+        {
+            thread::sleep(FLUSH_FRAME);
+        }
+        let chunk = std::mem::take(&mut *lock.lock().unwrap());
+        last = Some(Instant::now());
+        emit(chunk);
+    }
+}
+
 struct ChildKillGuard {
     killer: Option<Box<dyn ChildKiller + Send + Sync>>,
 }
@@ -775,6 +825,7 @@ pub fn spawn(
         web_subs: Mutex::new(Vec::new()),
         next_web_subscription: AtomicU64::new(1),
         in_alt: AtomicBool::new(false),
+        background: AtomicBool::new(false),
         owner: Mutex::new((SizeOwner::Desktop, Instant::now())),
         size: Mutex::new((cols, rows)),
         desktop_grid: Mutex::new(Some((cols, rows))),
@@ -792,7 +843,10 @@ pub fn spawn(
     let pending_abort = pending.clone();
     let spawn_error = |error: std::io::Error| {
         session.terminate();
-        done_abort.store(true, Ordering::Release);
+        {
+            let _pending = pending_abort.0.lock().unwrap();
+            done_abort.store(true, Ordering::Release);
+        }
         pending_abort.1.notify_all();
         error.to_string()
     };
@@ -924,27 +978,10 @@ pub fn spawn(
     let flusher_thread = thread::Builder::new()
         .name("terax-pty-flusher".into())
         .spawn(move || {
-            let (lock, cv) = &*pending_f;
             // Tail of the previous chunk, so a mode-switch sequence split
             // across chunk boundaries is still detected.
             let mut mode_carry: Vec<u8> = Vec::new();
-            loop {
-                {
-                    let mut g = lock.lock().unwrap();
-                    while g.is_empty() {
-                        if done_f.load(Ordering::Acquire) {
-                            return;
-                        }
-                        let (next, _) = cv.wait_timeout(g, FLUSH_MAX_IDLE).unwrap();
-                        g = next;
-                    }
-                }
-                // Coalesce a short window so a burst flushes as one chunk.
-                thread::sleep(FLUSH_COALESCE);
-                let chunk = std::mem::take(&mut *lock.lock().unwrap());
-                if chunk.is_empty() {
-                    continue;
-                }
+            let emit = |chunk: Vec<u8>| {
                 // Track alternate-screen mode transitions in this chunk. Both
                 // patterns are scanned left to right, so the last transition
                 // in the window wins.
@@ -970,7 +1007,8 @@ pub fn spawn(
                 }
                 // Fan the chunk out to currently attached Web viewers.
                 session_f.web_broadcast(&chunk);
-            }
+            };
+            flush_loop(&pending_f, &done_f, || session_f.unwatched(), emit);
         })
         .map_err(spawn_error)?;
 
@@ -1008,7 +1046,11 @@ pub fn spawn(
             if let Err(e) = reader_thread.join() {
                 log::error!("pty reader thread panicked: {e:?}");
             }
-            done_e.store(true, Ordering::Release);
+            {
+                // Under the lock, so the flusher cannot miss it on its way to sleep.
+                let _pending = pending_e.0.lock().unwrap();
+                done_e.store(true, Ordering::Release);
+            }
             pending_e.1.notify_all();
             // One output owner preserves ordering, including a chunk already
             // taken from pending when the child exits.

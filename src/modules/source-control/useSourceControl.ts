@@ -9,7 +9,12 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cancellable } from "./cancellable";
-import { recallStatus, rememberStatus, repoFromStatus } from "./statusCache";
+import {
+  recallStatus,
+  rememberStatus,
+  repoFromStatus,
+  settleStatus,
+} from "./statusCache";
 
 const AUTO_FETCH_THROTTLE_MS = 5 * 60_000;
 const AUTO_FETCH_LRU_LIMIT = 16;
@@ -127,6 +132,14 @@ function beginSourceControlRefresh<T extends RefreshableSourceControlState>(
   reuseCurrentRepository: boolean,
   cached: ReturnType<typeof recallStatus>,
 ): T {
+  // A quiet re-read of what is already shown has nothing to announce.
+  if (
+    reuseCurrentRepository &&
+    current.status &&
+    current.contextPath === contextPath &&
+    !current.localError
+  )
+    return current;
   return {
     ...current,
     contextPath,
@@ -410,15 +423,29 @@ export function useSourceControl(
           if (cacheKey !== repo.repoRoot)
             rememberStatus(cacheKey, { repo, status });
         }
-        setState((current) => ({
-          ...current,
-          repo,
-          status,
-          hasRepo: true,
-          isLoading: false,
-          localError: null,
-          lastRemoteError: nextRemoteError,
-        }));
+        setState((current) => {
+          const settled = settleStatus(current.status, status);
+          if (
+            settled &&
+            settled === current.status &&
+            current.repo?.repoRoot === repo.repoRoot &&
+            current.repo.upstream === repo.upstream &&
+            current.hasRepo &&
+            !current.isLoading &&
+            !current.localError &&
+            current.lastRemoteError === nextRemoteError
+          )
+            return current;
+          return {
+            ...current,
+            repo,
+            status: settled,
+            hasRepo: true,
+            isLoading: false,
+            localError: null,
+            lastRemoteError: nextRemoteError,
+          };
+        });
       } catch (error) {
         if (!isCurrentRequest()) return;
         setState((current) => ({

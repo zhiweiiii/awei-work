@@ -36,7 +36,7 @@ awei-work 是面向 Claude Code / Codex 的 Windows 终端工作区，本机项�
 
 `src/components/ErrorBoundary.tsx` 分别包住侧栏和各非终端窗口，局部渲染失败可重试且不影响终端；窗口级边界显示原因并提供重新加载，重新加载会结束当前终端。
 
-Git 状态由 `git/watch.rs` 驱动：前端把当前列出的仓库整组交给 `git_watch`，后端对每个仓库递归监听，过滤忽略文件和 `.git` 内除 HEAD、index、refs 等状态文件以外的内容，再发 `git:changed`（仓库根路径数组）。目录自身的修改事件必须丢弃，否则 `git status` 会触发自己。前端首个事件后立即刷新，后续间隔按上次耗时放大；`statusCache.ts` 和 `useRepoList` 的扫描缓存只用于切回项目时先显示旧值。
+Git 状态由 `git/watch.rs` 驱动：前端把当前列出的仓库整组交给 `git_watch`，后端对每个仓库递归监听，过滤忽略文件和 `.git` 内除 HEAD、index、refs 等状态文件以外的内容，再发 `git:changed`（仓库根路径数组）。目录自身的修改事件必须丢弃，否则 `git status` 会触发自己。忽略规则按仓库缓存，`.gitignore` 或 `info/exclude` 的修改时间变化后重新编译。读到的状态与屏幕上一致时沿用原对象（`settleStatus`），不触发重绘。前端首个事件后立即刷新，后续间隔按上次耗时放大；`statusCache.ts` 和 `useRepoList` 的扫描缓存只用于切回项目时先显示旧值。
 
 窗口外壳（顶栏、侧栏、底栏）使用 `--chrome`，由主题的 card 推导；工作区是嵌入的圆角面板 `terax-canvas`，内部窗口不再各自加边框，专注模式下铺满。动效只用于出现、切换和按下，时长取 `globals.css` 的 motion token，按产品要求不跟随系统“减少动画”。终端切换和侧栏宽度不做动画，避免渲染器反复调整网格。
 

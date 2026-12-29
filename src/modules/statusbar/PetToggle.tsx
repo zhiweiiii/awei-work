@@ -3,7 +3,6 @@ import { errorToast } from "@/lib/errorToast";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setPetOpen } from "@/modules/settings/store";
 import { PET_VISIBILITY_EVENT } from "@/pet/window";
-import companionUrl from "@/pet/assets/companion.svg";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
@@ -97,10 +96,10 @@ export function PetToggle() {
       aria-pressed={open}
     >
       <img
-        src={companionUrl}
+        src="/logo.svg"
         alt=""
         draggable={false}
-        className="size-6 object-contain"
+        className="size-5 object-contain"
       />
     </Button>
   );

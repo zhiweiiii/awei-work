@@ -491,6 +491,14 @@ pub fn pty_close_all(state: tauri::State<PtyState>) -> Result<usize, String> {
     Ok(count)
 }
 
+/// Whether the desktop currently shows this terminal.
+#[tauri::command]
+pub fn pty_set_background(state: tauri::State<PtyState>, id: u32, background: bool) {
+    if let Some(session) = state.web_get(id) {
+        session.set_background(background);
+    }
+}
+
 #[tauri::command]
 pub fn pty_shell_name() -> String {
     shell_init::detect_shell_name()

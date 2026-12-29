@@ -26,6 +26,8 @@ export type PtySession = {
   ) => Promise<{ cols: number; rows: number }>;
   /** Force a repaint (SIGWINCH) without changing the grid. */
   kick: (cols: number, rows: number) => Promise<void>;
+  /** Off screen, output is delivered in larger steps. */
+  setBackground: (background: boolean) => Promise<void>;
   close: () => Promise<void>;
 };
 
@@ -119,6 +121,8 @@ export async function openPty(
         ([cols, rows]) => ({ cols, rows }),
       ),
     kick: (c, r) => invoke("pty_kick", { id, cols: c, rows: r }),
+    setBackground: (background) =>
+      invoke("pty_set_background", { id, background }),
     close: async () => {
       if (closed) return;
       closed = true;
