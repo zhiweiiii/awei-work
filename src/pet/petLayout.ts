@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-export type PetMode = "compact" | "notice";
+type PetMode = "compact" | "notice";
 type Rect = { x: number; y: number; width: number; height: number };
 export type PetLayout = {
   revision: number;

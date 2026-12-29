@@ -66,7 +66,7 @@ let bound = false;
 
 /** Maps a raw detector signal to the phase it drives, `"exited"` to drop the
  * pty, or `null` to ignore. Pure so the mapping stays unit-testable. */
-export function phaseForSignal(kind: string): AgentPhase | "exited" | null {
+function phaseForSignal(kind: string): AgentPhase | "exited" | null {
   switch (kind) {
     case "started":
       return "idle";

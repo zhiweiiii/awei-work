@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/formatBytes";
 const DB_NAME = "terax-bg-images";
 const STORE = "images";
 const VERSION = 1;
@@ -43,7 +44,7 @@ function openDb(): Promise<IDBDatabase> {
   return p;
 }
 
-export async function putBgImage(id: string, blob: Blob): Promise<void> {
+async function putBgImage(id: string, blob: Blob): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -92,12 +93,6 @@ const JPEG_QUALITY = 0.88;
 const MAX_STATIC_BYTES = 30 * 1024 * 1024;
 const MAX_ANIMATED_BYTES = 10 * 1024 * 1024;
 const WEBP_SNIFF_BYTES = 64;
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
 
 async function isAnimated(file: File): Promise<boolean> {
   const t = file.type.toLowerCase();

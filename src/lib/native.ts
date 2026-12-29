@@ -3,19 +3,6 @@ import type { ClaudeProvider } from "@/modules/settings/store";
 import { currentWorkspaceEnv, type WorkspaceEnv } from "@/modules/workspace";
 import { invoke } from "@tauri-apps/api/core";
 
-export type ReadResult =
-  | { kind: "text"; content: string; size: number }
-  | { kind: "binary"; size: number }
-  | { kind: "toolarge"; size: number; limit: number };
-
-export type DirEntry = {
-  name: string;
-  kind: "file" | "dir" | "symlink";
-  size: number;
-  mtime: number;
-  gitignored: boolean;
-};
-
 export type CommandOutput = {
   stdout: string;
   stderr: string;
@@ -114,28 +101,6 @@ export type GitRepoHead = {
   isDetached: boolean;
 };
 
-export type GitFetchResult = {
-  repoRoot: string;
-  ok: boolean;
-  error?: string;
-};
-
-export type GitMultiRepoEntry = {
-  repoRoot: string;
-  branch: string;
-  upstream: string | null;
-  isDetached: boolean;
-  status: GitStatusSnapshot | null;
-  error?: string;
-};
-
-export type GitWorkspaceSnapshot = {
-  root: string;
-  repos: GitMultiRepoEntry[];
-  totalChanged: number;
-  truncated: boolean;
-};
-
 export type GitDiscardEntry = {
   path: string;
   untracked: boolean;
@@ -157,11 +122,6 @@ export type GitBranchListResult = {
 
 export type PreCommitChecks = {
   warnings: string[];
-};
-
-export type GitConfigUser = {
-  name: string | null;
-  email: string | null;
 };
 
 export type GitMergeResult = {
@@ -248,9 +208,6 @@ export const native = {
   /** Start dsh's web server if it is not running and return its authenticated
    *  URL. dsh has no terminal surface, so this is how a conversation is begun. */
   dshLaunch: () => invoke<{ url: string; ready: boolean }>("dsh_launch"),
-  dshStop: () => invoke<void>("dsh_stop"),
-  dshStatus: () =>
-    invoke<{ running: boolean; port: number | null }>("dsh_status"),
   agentSessionLastMessageAt: (
     cwd: string,
     agent: "claude" | "codex" | "agy",
@@ -268,17 +225,6 @@ export const native = {
       path,
       workspace,
     }),
-  readFile: (path: string) =>
-    invoke<ReadResult>("fs_read_file", {
-      path,
-      workspace: currentWorkspaceEnv(),
-    }),
-  writeFile: (path: string, content: string) =>
-    invoke<void>("fs_write_file", {
-      path,
-      content,
-      workspace: currentWorkspaceEnv(),
-    }),
   canonicalize: (path: string) =>
     invoke<string>("fs_canonicalize", {
       path,
@@ -287,10 +233,6 @@ export const native = {
   /** System folder picker; null when cancelled. */
   pickFolder: (start?: string | null) =>
     invoke<string | null>("fs_pick_folder", { start: start ?? null }),
-  createFile: (path: string) =>
-    invoke<void>("fs_create_file", { path, workspace: currentWorkspaceEnv() }),
-  createDir: (path: string) =>
-    invoke<void>("fs_create_dir", { path, workspace: currentWorkspaceEnv() }),
   runCommand: (
     command: string,
     cwd?: string | null,
@@ -323,28 +265,18 @@ export const native = {
       workspace: currentWorkspaceEnv(),
     }),
   gitGenerateCommitMessage: (
+    requestId: number,
     repoRoots: string[],
     workspace: WorkspaceEnv = currentWorkspaceEnv(),
     model: GitCommitMessageBackend = "codex-fast",
     gatewayModel?: { provider: ClaudeProvider; model: string },
   ) =>
     invoke<string>("git_generate_commit_message", {
+      requestId,
       repoRoots,
       workspace,
       model,
       gatewayModel,
-    }),
-  gitDiff: (
-    repoRoot: string,
-    path: string | null,
-    staged: boolean,
-    workspace: WorkspaceEnv = currentWorkspaceEnv(),
-  ) =>
-    invoke<GitDiffResult>("git_diff", {
-      repoRoot,
-      path,
-      staged,
-      workspace,
     }),
   gitDiffContent: (
     repoRoot: string,
@@ -397,6 +329,15 @@ export const native = {
       repoRoot,
       workspace,
     }),
+  /** Kill the running git command in this repo; a no-op when there is none. */
+  gitCancel: (repoRoot: string, command: "commit" | "fetch" | "push") =>
+    invoke<void>("git_cancel", {
+      repoRoot,
+      command,
+      workspace: currentWorkspaceEnv(),
+    }),
+  gitCancelCommitMessage: (requestId: number) =>
+    invoke<void>("git_cancel_commit_message", { requestId }),
   gitPush: (repoRoot: string) =>
     invoke<GitPushResult>("git_push", {
       repoRoot,
@@ -425,12 +366,6 @@ export const native = {
       maxCount: options?.maxCount ?? null,
       skip: options?.skip ?? null,
       workspace,
-    }),
-  gitShowCommit: (repoRoot: string, sha: string) =>
-    invoke<GitDiffResult>("git_show_commit", {
-      repoRoot,
-      sha,
-      workspace: currentWorkspaceEnv(),
     }),
   gitCommitFiles: (
     repoRoot: string,
@@ -493,17 +428,6 @@ export const native = {
       workspace: currentWorkspaceEnv(),
     }),
   gitWatch: (repoRoots: string[]) => invoke<void>("git_watch", { repoRoots }),
-  gitWorkspaceSnapshot: (baseDir: string, maxDepth?: number) =>
-    invoke<GitWorkspaceSnapshot>("git_workspace_snapshot", {
-      baseDir,
-      maxDepth: maxDepth ?? null,
-      workspace: currentWorkspaceEnv(),
-    }),
-  gitFetchAll: (repoRoots: string[]) =>
-    invoke<GitFetchResult[]>("git_fetch_all", {
-      repoRoots,
-      workspace: currentWorkspaceEnv(),
-    }),
   gitCommitReword: (repoRoot: string, message: string, expectedSha: string) =>
     invoke<GitCommitResult>("git_commit_reword", {
       repoRoot,
@@ -513,11 +437,6 @@ export const native = {
     }),
   gitPreCommitChecks: (repoRoot: string) =>
     invoke<PreCommitChecks>("git_pre_commit_checks", {
-      repoRoot,
-      workspace: currentWorkspaceEnv(),
-    }),
-  gitConfigUser: (repoRoot: string) =>
-    invoke<GitConfigUser>("git_config_user", {
       repoRoot,
       workspace: currentWorkspaceEnv(),
     }),
@@ -642,12 +561,6 @@ export const native = {
       },
       workspace: currentWorkspaceEnv(),
     }),
-  gitPushUpToCommit: (repoRoot: string, sha: string) =>
-    invoke<void>("git_push_up_to_commit", {
-      repoRoot,
-      sha,
-      workspace: currentWorkspaceEnv(),
-    }),
   gitRemoteList: (
     repoRoot: string,
     workspace: WorkspaceEnv = currentWorkspaceEnv(),
@@ -686,11 +599,6 @@ export const native = {
       },
       workspace: currentWorkspaceEnv(),
     }),
-  gitFetchUnshallow: (repoRoot: string) =>
-    invoke<void>("git_fetch_unshallow", {
-      repoRoot,
-      workspace: currentWorkspaceEnv(),
-    }),
   gitLogFiltered: (
     repoRoot: string,
     options?: GitLogFilterOptions,
@@ -726,13 +634,6 @@ export const native = {
     invoke<void>("git_cherry_pick", {
       repoRoot,
       sha,
-      workspace: currentWorkspaceEnv(),
-    }),
-  gitDiffRange: (repoRoot: string, from: string, to: string) =>
-    invoke<GitDiffResult>("git_diff_range", {
-      repoRoot,
-      from,
-      to,
       workspace: currentWorkspaceEnv(),
     }),
   gitDiffCommitVsWorktree: (

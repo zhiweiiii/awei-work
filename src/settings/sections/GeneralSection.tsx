@@ -1,3 +1,5 @@
+import { blurOnEnter } from "@/settings/lib/blurOnEnter";
+import { Label } from "@/settings/components/Label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -588,14 +590,6 @@ export function GeneralSection() {
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
 /** Set the password the phone bridge asks for.
  *
  *  The old password is not required to change it: whoever is at this machine
@@ -737,14 +731,7 @@ function FontFamilyInput({
         placeholder="自动检测"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        onKeyDown={(e) => {
-          if (
-            !e.nativeEvent.isComposing &&
-            e.keyCode !== 229 &&
-            e.key === "Enter"
-          )
-            e.currentTarget.blur();
-        }}
+        onKeyDown={blurOnEnter}
         className="h-8 w-48 rounded-md border border-border bg-background px-2.5 text-[12px] outline-none focus:border-foreground/40"
       />
     </SettingRow>

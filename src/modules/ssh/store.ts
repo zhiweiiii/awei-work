@@ -12,9 +12,6 @@ import type { ConnectionGroup } from "@/modules/ssh/groupPrerequisite";
 export type {
   SshProfile,
   ConnectionProfile,
-  WebProfile,
-  ProgramProfile,
-  WebStep,
   CodeProfile,
 } from "@/modules/ssh/entryTypes";
 
@@ -240,3 +237,13 @@ export function moveSshProfile(
     return { ...config, profiles };
   });
 }
+
+export const saveProfile = (profile: ConnectionProfile, isNew: boolean) =>
+  updateSsh((config) => ({
+    ...config,
+    profiles: isNew
+      ? [...config.profiles, profile]
+      : config.profiles.map((item) =>
+          item.id === profile.id ? profile : item,
+        ),
+  }));

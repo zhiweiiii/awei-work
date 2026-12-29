@@ -144,7 +144,7 @@ function applyFilter(
 ): void {
   set(value).catch((e) => {
     console.error("[awei-work] filter preference write failed:", e);
-    toast.error(`无法保存过滤设置：${typeof e === "string" ? e : String(e)}`);
+    toast.error(`无法保存过滤设置：${String(e)}`);
   });
 }
 

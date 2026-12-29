@@ -5,9 +5,9 @@ export const GATEWAY_AGENTS = {
 } as const;
 
 export type GatewayAgent = keyof typeof GATEWAY_AGENTS;
-export type GatewayRoutes = Partial<Record<GatewayAgent, string | null>>;
+type GatewayRoutes = Partial<Record<GatewayAgent, string | null>>;
 
-export type WorkspaceGroup = { id: string; name: string };
+type WorkspaceGroup = { id: string; name: string };
 export type WorkspaceProject = {
   id: number;
   groupId: string;
@@ -26,7 +26,7 @@ export type WorkspaceSnapshot = {
   globalRoutes: GatewayRoutes;
 };
 
-export type WorkspaceRoute =
+type WorkspaceRoute =
   | { kind: "inherit" }
   | { kind: "direct" }
   | { kind: "provider"; id: string };

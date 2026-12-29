@@ -13,7 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 
 export type RemoteStep = "publish" | "merge" | "pull" | "push" | null;
 
-export function nextRemoteStep(status: GitStatusSnapshot): RemoteStep {
+function nextRemoteStep(status: GitStatusSnapshot): RemoteStep {
   if (status.isDetached) return null;
   if (!status.upstream) return "publish";
   if (status.ahead > 0 && status.behind > 0) return "merge";

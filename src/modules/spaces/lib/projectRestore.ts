@@ -7,7 +7,7 @@ export type AgentResume = {
   cwd: string;
   lastUserMessageAt?: number;
 };
-export const RESTORE_PROJECT_LIMIT = 20;
+const RESTORE_PROJECT_LIMIT = 20;
 
 export async function hydrateProjectMessageTimes(
   tabs: Tab[],

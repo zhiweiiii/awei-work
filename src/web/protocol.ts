@@ -9,7 +9,7 @@ export type SessionInfo = {
   rows?: number;
 };
 
-export type SpaceInfo = { id: string; name: string };
+type SpaceInfo = { id: string; name: string };
 
 /** One turn of an agent conversation, read from the agent's OWN transcript
  *  (`~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl`, opencode's SQLite) rather than parsed off

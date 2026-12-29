@@ -25,7 +25,7 @@ type Gesture = {
   source: HTMLElement;
 };
 
-export function projectDropTarget(
+function projectDropTarget(
   container: HTMLElement,
   x: number,
   y: number,

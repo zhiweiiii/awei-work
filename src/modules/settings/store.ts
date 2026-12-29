@@ -207,24 +207,24 @@ const KEY_EDITOR_CUSTOM_FORMAT_COMMAND = "editorCustomFormatCommand";
 const KEY_LSP_ACTIVATION = "lspActivation";
 const KEY_LSP_CUSTOM_SERVERS = "lspCustomServers";
 
-export const TERMINAL_FONT_SIZE_DEFAULT = 14;
-export const TERMINAL_FONT_SIZE_MIN = 8;
-export const TERMINAL_FONT_SIZE_MAX = 32;
+const TERMINAL_FONT_SIZE_DEFAULT = 14;
+const TERMINAL_FONT_SIZE_MIN = 8;
+const TERMINAL_FONT_SIZE_MAX = 32;
 
 export const TERMINAL_FONT_SIZES = [
   10, 12, 13, 14, 15, 16, 18, 20, 22, 24,
 ] as const;
 
-export const EDITOR_FONT_SIZE_DEFAULT = 13;
-export const EDITOR_FONT_SIZE_MIN = 8;
-export const EDITOR_FONT_SIZE_MAX = 32;
+const EDITOR_FONT_SIZE_DEFAULT = 13;
+const EDITOR_FONT_SIZE_MIN = 8;
+const EDITOR_FONT_SIZE_MAX = 32;
 export const EDITOR_FONT_SIZES = [
   10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24,
 ] as const;
 
-export const TERMINAL_SCROLLBACK_DEFAULT = 2000;
-export const TERMINAL_SCROLLBACK_MIN = 200;
-export const TERMINAL_SCROLLBACK_MAX = 50_000;
+const TERMINAL_SCROLLBACK_DEFAULT = 2000;
+const TERMINAL_SCROLLBACK_MIN = 200;
+const TERMINAL_SCROLLBACK_MAX = 50_000;
 export const TERMINAL_SCROLLBACK_PRESETS = [
   500, 1000, 2000, 5000, 10_000, 25_000,
 ] as const;
@@ -547,7 +547,7 @@ export async function setEditorTheme(value: EditorThemePref): Promise<void> {
   await writePref(KEY_EDITOR_THEME, value);
 }
 
-export function clampEditorFontSize(value: number): number {
+function clampEditorFontSize(value: number): number {
   if (!Number.isFinite(value)) return EDITOR_FONT_SIZE_DEFAULT;
   return Math.min(
     EDITOR_FONT_SIZE_MAX,
@@ -766,7 +766,7 @@ export async function setTerminalCursorBlink(value: boolean): Promise<void> {
   await writePref(KEY_TERMINAL_CURSOR_BLINK, value);
 }
 
-export function coerceTerminalCursorStyle(value: unknown): TerminalCursorStyle {
+function coerceTerminalCursorStyle(value: unknown): TerminalCursorStyle {
   return value === "bar" || value === "block" || value === "underline"
     ? value
     : DEFAULT_PREFERENCES.terminalCursorStyle;
@@ -782,7 +782,7 @@ export async function setTerminalFontFamily(value: string): Promise<void> {
 
 const TERMINAL_FONT_WEIGHT_VALUES = new Set(["normal", "500", "600", "bold"]);
 
-export function coerceFontWeight(value: string): string {
+function coerceFontWeight(value: string): string {
   const v = value.trim();
   return TERMINAL_FONT_WEIGHT_VALUES.has(v) ? v : "normal";
 }

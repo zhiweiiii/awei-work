@@ -1,3 +1,5 @@
+import { blurOnEnter } from "@/settings/lib/blurOnEnter";
+import { Label } from "@/settings/components/Label";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -217,14 +219,7 @@ function CustomFormatCommandInput() {
           if (draft !== stored)
             savePreference(setEditorCustomFormatCommand(draft));
         }}
-        onKeyDown={(e) => {
-          if (
-            !e.nativeEvent.isComposing &&
-            e.keyCode !== 229 &&
-            e.key === "Enter"
-          )
-            e.currentTarget.blur();
-        }}
+        onKeyDown={blurOnEnter}
         className="h-8 w-64 font-mono text-[12px] md:text-[12px]"
       />
     </SettingRow>
@@ -326,14 +321,6 @@ function FormatterOverrides() {
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
 function AutoSaveDelayInput({
   value,
   onChange,
@@ -373,15 +360,7 @@ function AutoSaveDelayInput({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
-          onKeyDown={(e) => {
-            if (
-              !e.nativeEvent.isComposing &&
-              e.keyCode !== 229 &&
-              e.key === "Enter"
-            ) {
-              e.currentTarget.blur();
-            }
-          }}
+          onKeyDown={blurOnEnter}
           className="h-8 w-20 rounded-md border border-border bg-background px-2.5 text-right text-[12px] md:text-[12px] tabular-nums outline-none focus:border-foreground/40 focus-visible:ring-0 focus-visible:border-foreground/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <span className="text-[11px] text-muted-foreground">毫秒</span>

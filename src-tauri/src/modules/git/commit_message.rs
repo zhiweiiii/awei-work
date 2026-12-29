@@ -1,5 +1,6 @@
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::Manager;
@@ -12,9 +13,24 @@ use crate::modules::workspace::{WorkspaceEnv, WorkspaceRegistry};
 
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
-struct Request;
+static REQUESTS: Mutex<Vec<(u32, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+fn requests() -> MutexGuard<'static, Vec<(u32, Arc<AtomicBool>)>> {
+    REQUESTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) fn cancel(id: u32) {
+    for (request, cancelled) in requests().iter() {
+        if *request == id {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+struct Request(u32);
 impl Drop for Request {
     fn drop(&mut self) {
+        requests().retain(|(id, _)| *id != self.0);
         RUNNING.fetch_sub(1, Ordering::Relaxed);
     }
 }
@@ -56,6 +72,7 @@ fn try_acquire_request() -> bool {
 pub(super) fn generate(
     app: &tauri::AppHandle,
     registry: &WorkspaceRegistry,
+    request_id: u32,
     roots: Vec<String>,
     workspace: &WorkspaceEnv,
     model: GitCommitMessageModel,
@@ -67,7 +84,10 @@ pub(super) fn generate(
     if !try_acquire_request() {
         return Err("已有两个提交信息生成任务，请稍后重试".into());
     }
-    let _request = Request;
+    let _request = Request(request_id);
+    let flag = Arc::new(AtomicBool::new(false));
+    requests().push((request_id, flag.clone()));
+    let cancelled = || flag.load(Ordering::Relaxed);
     let patches = staged(registry, &roots, workspace)?;
     if patches.iter().all(|patch| patch.trim().is_empty()) {
         return Err("勾选的变更没有可读的差异".into());
@@ -77,13 +97,13 @@ pub(super) fn generate(
         patches.iter().enumerate().map(|(index, patch)| format!("Repository {}\n```diff\n{patch}\n```", index + 1)).collect::<Vec<_>>().join("\n\n")
     );
     let message = match model {
-        GitCommitMessageModel::CodexFast => run_codex(app, prompt)?,
-        GitCommitMessageModel::ClaudeFast => run_claude(app, prompt)?,
+        GitCommitMessageModel::CodexFast => run_codex(app, prompt, cancelled)?,
+        GitCommitMessageModel::ClaudeFast => run_claude(app, prompt, cancelled)?,
         GitCommitMessageModel::AgyFast => crate::modules::agy::run_prompt(
             &working_directory(app)?,
             prompt,
             Duration::from_secs(120),
-            || false,
+            cancelled,
             true,
             Some("gemini-4-hydrogen-low"),
         )?,
@@ -112,7 +132,11 @@ fn working_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, Strin
     Ok(directory)
 }
 
-fn run_codex(app: &tauri::AppHandle, prompt: String) -> Result<String, String> {
+fn run_codex(
+    app: &tauri::AppHandle,
+    prompt: String,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
     let executable = which::which("codex.exe")
         .or_else(|_| which::which("codex.cmd"))
         .map_err(|e| format!("找不到 Codex，请先安装并登录 CLI：{e}"))?;
@@ -137,11 +161,15 @@ fn run_codex(app: &tauri::AppHandle, prompt: String) -> Result<String, String> {
         ])
         .arg(answer.path())
         .arg("-");
-    background::run(&mut command, prompt, Duration::from_secs(120), || false)?;
+    background::run(&mut command, prompt, Duration::from_secs(120), cancelled)?;
     std::fs::read_to_string(answer.path()).map_err(|e| e.to_string())
 }
 
-fn run_claude(app: &tauri::AppHandle, prompt: String) -> Result<String, String> {
+fn run_claude(
+    app: &tauri::AppHandle,
+    prompt: String,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
     let executable = which::which("claude.exe")
         .or_else(|_| which::which("claude.cmd"))
         .map_err(|e| format!("找不到 Claude Code，请先安装并登录 CLI：{e}"))?;
@@ -160,7 +188,7 @@ fn run_claude(app: &tauri::AppHandle, prompt: String) -> Result<String, String> 
         "--setting-sources",
         "user",
     ]);
-    background::run(&mut command, prompt, Duration::from_secs(120), || false).map_err(|error| {
+    background::run(&mut command, prompt, Duration::from_secs(120), cancelled).map_err(|error| {
         format!("Claude Code 执行失败，请确认 CLI 已登录并支持安全模式。\n{error}")
     })
 }

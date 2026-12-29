@@ -1928,8 +1928,6 @@ export default function App() {
                             }
                             syncProgress={multiRepo.syncProgress}
                             onDismissSyncProgress={multiRepo.clearSyncProgress}
-                            buildPushPlan={multiRepo.buildPushPlan}
-                            pushAllAdvanced={multiRepo.pushAllAdvanced}
                             onManageRemotes={() => setRemoteManagerOpen(true)}
                             onCloneRepository={() =>
                               setCloneRepositoryOpen(true)

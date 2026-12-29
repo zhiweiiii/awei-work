@@ -268,49 +268,18 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
               ) : (
                 results.map((r, index) => {
                   const isSelected = index === activeIndex;
-                  if (r.kind === "file") {
-                    const url = r.hit.is_dir ? null : fileIconUrl(r.hit.name);
-                    return (
-                      <button
-                        key={`file:${r.hit.path}`}
-                        type="button"
-                        data-index={index}
-                        onClick={() => openHit(r, index)}
-                        onMouseEnter={() => {
-                          if (Date.now() - lastKeyboardNavAt.current > 250) {
-                            setActiveIndex(index);
-                          }
-                        }}
-                        className={cn(
-                          "flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs transition-colors",
-                          isSelected
-                            ? "bg-accent text-foreground"
-                            : "hover:bg-accent/50 text-foreground/80",
-                        )}
-                        title={r.hit.path}
-                      >
-                        {url ? (
-                          <img src={url} alt="" className="size-3.5 shrink-0" />
-                        ) : (
-                          <HugeiconsIcon
-                            icon={Search01Icon}
-                            size={12}
-                            strokeWidth={1.75}
-                            className="shrink-0 text-muted-foreground"
-                          />
-                        )}
-                        <span className="truncate">{r.hit.name}</span>
-                        <span className="ml-auto truncate text-[10px] text-muted-foreground">
-                          {r.hit.rel}
-                        </span>
-                      </button>
-                    );
-                  }
-                  const hit = r.hit;
-                  const url = fileIconUrl(basename(hit.rel));
+                  const isFile = r.kind === "file";
+                  const url =
+                    isFile && r.hit.is_dir
+                      ? null
+                      : fileIconUrl(isFile ? r.hit.name : basename(r.hit.rel));
                   return (
                     <button
-                      key={`content:${hit.path}:${hit.line}`}
+                      key={
+                        isFile
+                          ? `file:${r.hit.path}`
+                          : `content:${r.hit.path}:${r.hit.line}`
+                      }
                       type="button"
                       data-index={index}
                       onClick={() => openHit(r, index)}
@@ -325,15 +294,35 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(
                           ? "bg-accent text-foreground"
                           : "hover:bg-accent/50 text-foreground/80",
                       )}
-                      title={`${hit.rel}:${hit.line}`}
+                      title={isFile ? r.hit.path : `${r.hit.rel}:${r.hit.line}`}
                     >
-                      <img src={url} alt="" className="size-3.5 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
-                        {hit.text.trim()}
-                      </span>
-                      <span className="shrink-0 truncate text-[10px] text-muted-foreground">
-                        {basename(hit.rel)}:{hit.line}
-                      </span>
+                      {url ? (
+                        <img src={url} alt="" className="size-3.5 shrink-0" />
+                      ) : (
+                        <HugeiconsIcon
+                          icon={Search01Icon}
+                          size={12}
+                          strokeWidth={1.75}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                      )}
+                      {r.kind === "file" ? (
+                        <>
+                          <span className="truncate">{r.hit.name}</span>
+                          <span className="ml-auto truncate text-[10px] text-muted-foreground">
+                            {r.hit.rel}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                            {r.hit.text.trim()}
+                          </span>
+                          <span className="shrink-0 truncate text-[10px] text-muted-foreground">
+                            {basename(r.hit.rel)}:{r.hit.line}
+                          </span>
+                        </>
+                      )}
                     </button>
                   );
                 })

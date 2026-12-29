@@ -1,7 +1,7 @@
 import { scopedWindowTabs } from "@/modules/statusbar/lib/windowTabs";
 import type { Tab } from "@/modules/tabs";
 
-export function filePathForTab(tab: Tab): string | null {
+function filePathForTab(tab: Tab): string | null {
   if (tab.kind === "editor" || tab.kind === "markdown") return tab.path;
   if (tab.kind !== "git-diff" && tab.kind !== "git-commit-file") return null;
   return /^([A-Za-z]:|\/|\\)/.test(tab.path)

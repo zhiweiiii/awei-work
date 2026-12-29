@@ -16,7 +16,7 @@ type PanelSpec = {
 };
 let panelSequence = 0;
 
-export const setLocationList = StateEffect.define<PanelSpec | null>();
+const setLocationList = StateEffect.define<PanelSpec | null>();
 
 const locationsField = StateField.define<PanelSpec | null>({
   create: () => null,
@@ -78,7 +78,8 @@ function createPanel(view: EditorView, spec: PanelSpec): Panel {
       row.setAttribute("aria-selected", String(i === active));
     });
     rows[active]?.scrollIntoView({ block: "nearest" });
-    if (rows[active]) list.setAttribute("aria-activedescendant", rows[active].id);
+    if (rows[active])
+      list.setAttribute("aria-activedescendant", rows[active].id);
   };
 
   const pick = (i: number) => {

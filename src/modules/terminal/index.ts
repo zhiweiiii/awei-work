@@ -1,4 +1,4 @@
-export { TerminalPane, type TerminalPaneHandle } from "./TerminalPane";
+export type { TerminalPaneHandle } from "./TerminalPane";
 export { TerminalStack } from "./TerminalStack";
 export { applyExternalGrid } from "./lib/rendererPool";
 export {
@@ -10,7 +10,6 @@ export {
   leafGatewayRoutes,
   setLeafGatewayRoutes,
   leafWorkspace,
-  leafIdForPty,
   navigateFocusedBlocks,
   pasteToLeaf,
   ptyIdForLeaf,
@@ -22,7 +21,6 @@ export {
   writeToSession,
 } from "./lib/useTerminalSession";
 export {
-  type AgentTabStatus,
   tabAgentStatus,
   useAgentActivityStore,
 } from "./lib/agentActivity";
@@ -33,10 +31,6 @@ export {
 export {
   findLeafCwd,
   hasLeaf,
-  isLeaf,
   leafIds,
   type PaneBounds,
-  type PaneId,
-  type PaneNode,
-  type SplitDir,
 } from "./lib/panes";

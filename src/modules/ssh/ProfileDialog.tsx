@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useFormTask, useSavedSecret } from "@/modules/ssh/useSshForm";
+import { useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { readCredential, saveLogin } from "@/modules/ssh/api";
-import { updateSsh, useSsh, type SshProfile } from "@/modules/ssh/store";
+import { saveLogin } from "@/modules/ssh/api";
+import { saveProfile, useSsh, type SshProfile } from "@/modules/ssh/store";
 import { isSshProfile } from "@/modules/ssh/entryTypes";
 import { SpecialProfileForm } from "@/modules/ssh/SpecialProfileForm";
 
@@ -94,32 +95,11 @@ function ProfileForm({ editing }: { editing: string }) {
         remember: false,
       },
   );
-  const [secret, setSecret] = useState("");
-  const [loaded, setLoaded] = useState(!original?.remember);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const live = useRef(true);
-  const gate = useRef(false);
-  useEffect(() => {
-    live.current = true;
-    if (original?.remember)
-      void readCredential(original.id)
-        .then((value) => {
-          if (live.current) {
-            setSecret(value ?? "");
-            setLoaded(true);
-          }
-        })
-        .catch((error: unknown) => {
-          if (live.current) {
-            setError(String(error));
-            setLoaded(true);
-          }
-        });
-    return () => {
-      live.current = false;
-    };
-  }, [original?.id, original?.remember]);
+  const { busy, error, setError, live, run } = useFormTask();
+  const { secret, setSecret, loaded } = useSavedSecret(
+    original?.remember ? original.id : null,
+    setError,
+  );
   const field = <K extends keyof SshProfile>(key: K, value: SshProfile[K]) =>
     setProfile((before) => ({ ...before, [key]: value }));
   const usesKey = profile.auth !== "password";
@@ -128,10 +108,7 @@ function ProfileForm({ editing }: { editing: string }) {
       className="grid gap-3 text-xs"
       onSubmit={(event) => {
         event.preventDefault();
-        if (gate.current || !loaded) return;
-        gate.current = true;
-        setBusy(true);
-        setError("");
+        if (!loaded) return;
         const next = {
           ...profile,
           name: profile.name.trim(),
@@ -140,7 +117,7 @@ function ProfileForm({ editing }: { editing: string }) {
           keyPath: profile.keyPath.trim(),
           certificatePath: profile.certificatePath?.trim(),
         };
-        void (async () => {
+        run(async () => {
           if (/[\s/@\\]/.test(next.host))
             throw new Error("主机只填写 IP 或域名，不包含用户名、路径或空格");
           if (next.auth !== "password" && !next.keyPath)
@@ -148,25 +125,11 @@ function ProfileForm({ editing }: { editing: string }) {
           if (next.auth === "certificate" && !next.certificatePath)
             throw new Error("请输入 OpenSSH 用户证书的完整路径");
           await saveLogin(next.id, next.remember ? secret : null, () =>
-            updateSsh((config) => ({
-              ...config,
-              profiles: original
-                ? config.profiles.map((item) =>
-                    item.id === next.id ? next : item,
-                  )
-                : [...config.profiles, next],
-            })),
+            saveProfile(next, !original),
           );
           if (live.current)
             useSsh.setState({ editing: null, selected: next.id });
-        })()
-          .catch((error: unknown) => {
-            if (live.current) setError(String(error));
-          })
-          .finally(() => {
-            gate.current = false;
-            if (live.current) setBusy(false);
-          });
+        });
       }}
     >
       <label className="ssh-field">

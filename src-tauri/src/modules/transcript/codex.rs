@@ -196,7 +196,7 @@ fn response_item(
                 .get("arguments")
                 .or_else(|| item.get("input"))
                 .and_then(value_text)
-                .and_then(subject);
+                .and_then(|text| super::one_line(&text));
             let step = steps.len();
             steps.push(Message {
                 id: item_id(item, sequence),
@@ -324,16 +324,4 @@ fn value_text(value: &Value) -> Option<String> {
             .map(str::to_string),
         _ => None,
     }
-}
-
-fn subject(text: String) -> Option<String> {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.is_empty() {
-        return None;
-    }
-    const MAX: usize = 140;
-    if flat.chars().count() <= MAX {
-        return Some(flat);
-    }
-    Some(flat.chars().take(MAX).collect::<String>() + "…")
 }

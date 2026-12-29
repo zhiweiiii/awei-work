@@ -3,6 +3,8 @@ pub mod background;
 pub mod capture;
 #[cfg(windows)]
 pub mod job;
+#[cfg(windows)]
+pub mod run;
 
 use std::process::Command;
 

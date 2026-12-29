@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/errorMessage";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -30,7 +31,7 @@ import {
   workspaceScopeKey,
 } from "@/modules/workspace/env";
 
-export type FileHistoryCommitFileInput = {
+type FileHistoryCommitFileInput = {
   repoRoot: string;
   sha: string;
   shortSha: string;
@@ -55,15 +56,6 @@ type DiffState =
   | { state: "loading" }
   | { state: "loaded"; text: string; truncated: boolean }
   | { state: "error"; error: string };
-
-function normalizeError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return "未知错误";
-}
 
 function relativeDate(secs: number): string {
   if (!secs) return "";
@@ -140,7 +132,7 @@ export function FileHistoryDialog({
       setLoadState("idle");
     } catch (err) {
       if (requestId !== requestIdRef.current || !current()) return;
-      setError(normalizeError(err));
+      setError(errorMessage(err));
       setLoadState("error");
     }
   }, [repoRoot, path, current, scope]);
@@ -181,7 +173,7 @@ export function FileHistoryDialog({
         });
       } catch (err) {
         if (requestId !== diffRequestRef.current || !current()) return;
-        setDiffEntry({ state: "error", error: normalizeError(err) });
+        setDiffEntry({ state: "error", error: errorMessage(err) });
       }
     },
     [repoRoot, path, current],

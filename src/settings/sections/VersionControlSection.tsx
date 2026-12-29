@@ -1,3 +1,5 @@
+import { blurOnEnter } from "@/settings/lib/blurOnEnter";
+import { Label } from "@/settings/components/Label";
 import { Input } from "@/components/ui/input";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setProtectedBranches } from "@/modules/settings/store";
@@ -21,14 +23,6 @@ export function VersionControlSection() {
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
 function ProtectedBranchesInput({ value }: { value: string[] }) {
   const [draft, setDraft] = useState(value.join(", "));
 
@@ -49,21 +43,14 @@ function ProtectedBranchesInput({ value }: { value: string[] }) {
   return (
     <SettingRow
       title="受保护分支"
-      description="对列表中的分支执行 Merge、Rebase 或 Push 前会警告确认。"
+      description="对列表中的分支执行拉取、合并或变基前会警告确认。"
     >
       <Input
         value={draft}
         placeholder="main, master, develop"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        onKeyDown={(e) => {
-          if (
-            !e.nativeEvent.isComposing &&
-            e.keyCode !== 229 &&
-            e.key === "Enter"
-          )
-            e.currentTarget.blur();
-        }}
+        onKeyDown={blurOnEnter}
         className="h-8 w-64 rounded-md border border-border bg-background px-2.5 font-mono text-[12px] outline-none focus:border-foreground/40 focus-visible:ring-0 md:text-[12px]"
       />
     </SettingRow>

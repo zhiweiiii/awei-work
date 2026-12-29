@@ -28,7 +28,7 @@ function leafIdAt(x: number, y: number): number | null {
   return Number.isFinite(id) ? id : null;
 }
 
-export function createTerminalPathDropTarget({
+function createTerminalPathDropTarget({
   leafIdAtPoint,
   paste,
   setTarget,

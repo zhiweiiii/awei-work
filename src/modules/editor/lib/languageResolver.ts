@@ -56,14 +56,6 @@ function match(base: string): {
   return { key: ext ? `ext:${ext}` : `name:${base}`, def: undefined };
 }
 
-export function resolveDisplayName(filename: string | null): string {
-  if (!filename) return "纯文本";
-  const base = basenameOf(filename);
-  const { def } = match(base);
-  if (def) return def.name;
-  return base.charAt(0).toUpperCase() + base.slice(1);
-}
-
 export function resolveLanguageSync(filename: string): LanguageResult | null {
   return cache.get(match(basenameOf(filename)).key) ?? null;
 }

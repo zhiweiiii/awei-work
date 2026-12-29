@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/errorMessage";
 import { FindBox, type FindBoxHandle } from "@/components/FindBox";
 import { Button } from "@/components/ui/button";
 import {
@@ -158,15 +159,6 @@ function dirname(path: string): string {
   const index = normalized.lastIndexOf("/");
   if (index <= 0) return "";
   return normalized.slice(0, index);
-}
-
-function normalizeError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return "未知错误";
 }
 
 function absoluteTime(secs: number): string {
@@ -474,7 +466,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
         if (entries.length < PAGE_SIZE) setEndReached(true);
       } catch (err) {
         if (requestId !== requestIdRef.current || !current()) return;
-        setError(normalizeError(err));
+        setError(errorMessage(err));
         setLoadStatus("error");
       }
     }, [author, branch, date, noMerges, repoRoot, current]);
@@ -515,7 +507,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
         setLoadStatus("idle");
       } catch (err) {
         if (requestId !== requestIdRef.current || !current()) return;
-        setError(normalizeError(err));
+        setError(errorMessage(err));
         setLoadStatus("error");
       } finally {
         if (requestId === requestIdRef.current) inflightMoreRef.current = false;
@@ -628,7 +620,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
           bumpFiles();
         } catch (err) {
           if (generation !== requestIdRef.current || !current()) return;
-          cache.set(sha, { state: "error", error: normalizeError(err) });
+          cache.set(sha, { state: "error", error: errorMessage(err) });
           trimFilesCache(cache, sha);
           bumpFiles();
         } finally {

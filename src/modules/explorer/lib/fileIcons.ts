@@ -2668,4 +2668,4 @@ for (const [name, icon] of Object.entries(fileIcons)) {
   }
 }
 
-export { fileExtensions, fileIcons, fileNames, languageIds };
+export { fileExtensions, fileNames, languageIds };

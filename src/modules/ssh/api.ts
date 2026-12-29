@@ -82,9 +82,3 @@ export function parentDirectory(path: string, side: Side): string {
 }
 export const joinPath = (directory: string, name: string) =>
   `${directory.replace(/[\\/]+$/, "")}/${name}`;
-export function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`;
-  return `${(value / 1024 ** 3).toFixed(2)} GB`;
-}

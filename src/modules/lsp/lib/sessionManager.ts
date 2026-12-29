@@ -538,7 +538,7 @@ export function notifyNavigationSourceChanged(path: string): void {
     if (!managed.closing) managed.client.invalidateNavigationForPath(path);
 }
 
-export async function stopPresetSessions(presetId: string): Promise<void> {
+async function stopPresetSessions(presetId: string): Promise<void> {
   presetEpochs.set(presetId, currentEpoch(presetId) + 1);
   if (presetId === "jdtls") deferredWarmProjects.clear();
   const targets = [...sessions.values()].filter(

@@ -32,14 +32,13 @@ type Props = {
 };
 
 function appCloseMessage(blocker: AppCloseBlocker): string {
-  const dirty = `${blocker.dirtyEditors} 个文件有未保存的修改`;
-  if (blocker.dirtyEditors > 0 && blocker.busyTerminal) {
-    return `还有进程在运行，且${dirty}。退出会终止进程并丢弃修改。`;
-  }
-  if (blocker.dirtyEditors > 0) {
-    return `${dirty}，退出后会丢失。`;
-  }
-  return "终端里还有进程在运行，退出后会被终止。";
+  const reasons = [
+    blocker.busyTerminal && "终端里还有进程在运行，退出会终止它",
+    blocker.backgroundTask && "后台任务还没完成，退出会中断它",
+    blocker.dirtyEditors > 0 &&
+      `${blocker.dirtyEditors} 个文件有未保存的修改，退出后会丢失`,
+  ];
+  return `${reasons.filter(Boolean).join("；")}。`;
 }
 
 /** Confirmation dialogs for closing dirty editors and terminals with live processes. */

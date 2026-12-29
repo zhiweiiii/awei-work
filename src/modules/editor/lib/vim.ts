@@ -47,7 +47,7 @@ export function initVimGlobals(): void {
     if (view) handlers.get(view)?.close();
   });
 
-  Vim.defineEx("wq", "wq", (cm: CmAdapter) => {
+  const saveAndClose = (cm: CmAdapter) => {
     const view = getView(cm);
     if (!view) return;
     const h = handlers.get(view);
@@ -58,20 +58,9 @@ export function initVimGlobals(): void {
           if (saved && handlers.has(view)) h.close();
         })
         .catch((error) => console.error("[vim] save failed", error));
-  });
-
-  Vim.defineEx("xit", "x", (cm: CmAdapter) => {
-    const view = getView(cm);
-    if (!view) return;
-    const h = handlers.get(view);
-    if (h)
-      void h
-        .save()
-        .then((saved) => {
-          if (saved && handlers.has(view)) h.close();
-        })
-        .catch((error) => console.error("[vim] save failed", error));
-  });
+  };
+  Vim.defineEx("wq", "wq", saveAndClose);
+  Vim.defineEx("xit", "x", saveAndClose);
 
   // Arrow keys are forwarded by the plugin to the editor scope handlers,
   // which breaks operator-pending (d<Up>) and counts (15<Up>). Remap to

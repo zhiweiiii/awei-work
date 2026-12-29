@@ -1,3 +1,5 @@
+import { useDialogSession } from "./useDialogSession";
+import { normalizePath } from "@/lib/pathIdentity";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,21 +27,13 @@ import { toast } from "sonner";
 import { BranchConfirmDialog } from "./BranchConfirmDialog";
 import { WorktreeDialog } from "./WorktreeDialog";
 import { gitWorktreeRemove } from "./worktreeOps";
-import {
-  currentWorkspaceScopeKey,
-  LOCAL_WORKSPACE,
-  workspaceScopeKey,
-} from "@/modules/workspace";
+import { LOCAL_WORKSPACE } from "@/modules/workspace";
 
 type WorktreeEntry = {
   path: string;
   branch: string;
   isMain: boolean;
 };
-
-function normalizePath(path: string): string {
-  return path.replace(/\\/g, "/").replace(/\/+$/, "");
-}
 
 function collectWorktrees(
   branches: GitBranchEntry[],
@@ -82,25 +76,11 @@ export function WorktreeManagerDialog({
   onOpenPath?: (path: string) => void;
 }) {
   const workspace = LOCAL_WORKSPACE;
-  const scope = workspaceScopeKey(workspace);
-  const identity = JSON.stringify([open, repoRoot, scope]);
-  const identityRef = useRef(identity);
-  const epochRef = useRef(0);
-  if (identityRef.current !== identity) epochRef.current++;
-  identityRef.current = identity;
-  const epoch = epochRef.current;
-  const aliveRef = useRef(false);
+  const { session, aliveRef, isCurrent } = useDialogSession(open, repoRoot);
   const requestRef = useRef(0);
-  const loadedEpochRef = useRef(-1);
-  const removingEpochRef = useRef(-1);
+  const loadedSessionRef = useRef<object | null>(null);
+  const removingSessionRef = useRef<object | null>(null);
   const busyRef = useRef(false);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      requestRef.current++;
-    };
-  }, []);
   const [branches, setBranches] = useState<GitBranchEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -108,23 +88,11 @@ export function WorktreeManagerDialog({
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
-    if (
-      !open ||
-      !aliveRef.current ||
-      identityRef.current !== identity ||
-      epochRef.current !== epoch ||
-      currentWorkspaceScopeKey() !== scope
-    )
-      return;
+    if (!open || !isCurrent()) return;
     const request = ++requestRef.current;
-    const current = () =>
-      aliveRef.current &&
-      identityRef.current === identity &&
-      epochRef.current === epoch &&
-      requestRef.current === request &&
-      currentWorkspaceScopeKey() === scope;
+    const current = () => isCurrent() && requestRef.current === request;
     if (!repoRoot) {
-      loadedEpochRef.current = epoch;
+      loadedSessionRef.current = session;
       setBranches([]);
       return;
     }
@@ -132,15 +100,15 @@ export function WorktreeManagerDialog({
     try {
       const result = await native.gitListBranches(repoRoot, workspace);
       if (!current()) return;
-      loadedEpochRef.current = epoch;
+      loadedSessionRef.current = session;
       setBranches(result.branches);
     } catch (e) {
       if (!current()) return;
-      loadedEpochRef.current = epoch;
-      setError(typeof e === "string" ? e : String(e));
+      loadedSessionRef.current = session;
+      setError(String(e));
       setBranches([]);
     }
-  }, [repoRoot, scope, open, identity, epoch]);
+  }, [repoRoot, open, session, isCurrent]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,10 +125,10 @@ export function WorktreeManagerDialog({
 
   const entries = useMemo(
     () =>
-      loadedEpochRef.current === epoch && branches
+      loadedSessionRef.current === session && branches
         ? collectWorktrees(branches, repoRoot)
         : null,
-    [branches, repoRoot, epoch],
+    [branches, repoRoot, session],
   );
 
   const handleRemove = async () => {
@@ -168,34 +136,21 @@ export function WorktreeManagerDialog({
       !removing ||
       busyRef.current ||
       !open ||
-      !aliveRef.current ||
       removing.isMain ||
-      removingEpochRef.current !== epoch ||
-      identityRef.current !== identity ||
-      currentWorkspaceScopeKey() !== scope
+      removingSessionRef.current !== session ||
+      !isCurrent()
     )
       return;
     busyRef.current = true;
     setBusy(`remove:${removing.path}`);
     try {
       await gitWorktreeRemove(repoRoot, removing.path, true, workspace);
-      if (
-        !aliveRef.current ||
-        identityRef.current !== identity ||
-        epochRef.current !== epoch ||
-        currentWorkspaceScopeKey() !== scope
-      )
-        return;
+      if (!isCurrent()) return;
       toast.success(`已移除工作树 ${removing.path}`);
       setRemoving(null);
       await load();
     } catch (e) {
-      if (
-        aliveRef.current &&
-        identityRef.current === identity &&
-        epochRef.current === epoch
-      )
-        errorToast(`移除工作树 ${removing.branch} 失败`, e);
+      if (isCurrent()) errorToast(`移除工作树 ${removing.branch} 失败`, e);
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setBusy(null);
@@ -285,7 +240,7 @@ export function WorktreeManagerDialog({
                               title="移除工作树"
                               disabled={busy !== null}
                               onClick={() => {
-                                removingEpochRef.current = epoch;
+                                removingSessionRef.current = session;
                                 setRemoving(wt);
                               }}
                               className="cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
@@ -338,7 +293,9 @@ export function WorktreeManagerDialog({
       </Dialog>
 
       <BranchConfirmDialog
-        open={open && removing !== null && removingEpochRef.current === epoch}
+        open={
+          open && removing !== null && removingSessionRef.current === session
+        }
         onOpenChange={(next) => {
           if (!next) setRemoving(null);
         }}

@@ -52,7 +52,7 @@ const PRESET_MS: Record<DatePreset, number> = {
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
 
-export function sinceForPreset(preset: DatePreset, now: number): string | null {
+function sinceForPreset(preset: DatePreset, now: number): string | null {
   const ms = PRESET_MS[preset];
   if (ms === 0) return null;
   return new Date(now - ms).toISOString();

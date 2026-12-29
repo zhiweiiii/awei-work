@@ -11,12 +11,11 @@ use crate::modules::git::process::{
 };
 use crate::modules::git::types::{
     DiscardEntry, GitBranchEntry, GitBranchListResult, GitCloneOptions, GitCommitFileChange,
-    GitCommitResult, GitCompareResult, GitConfigUserResult, GitDiffContentResult, GitDiffResult,
-    GitFetchResult, GitLogEntry, GitLogFilterOptions, GitMergeResult, GitMultiRepoEntry, GitOutput,
-    GitPanelSnapshot, GitPreCommitChecksResult, GitPushOptions, GitPushResult, GitRebaseResult,
-    GitRemoteEntry, GitRepoHead, GitRepoInfo, GitStatusSnapshot, GitTagCreateOptions,
-    GitWorkspaceSnapshot, TextSource, DEFAULT_TIMEOUT_SECS, MUTATION_TIMEOUT_SECS,
-    NETWORK_TIMEOUT_SECS,
+    GitCommitResult, GitCompareResult, GitDiffContentResult, GitDiffResult, GitLogEntry,
+    GitLogFilterOptions, GitMergeResult, GitOutput, GitPanelSnapshot, GitPreCommitChecksResult,
+    GitPushOptions, GitPushResult, GitRebaseResult, GitRemoteEntry, GitRepoHead, GitRepoInfo,
+    GitStatusSnapshot, GitTagCreateOptions, TextSource, DEFAULT_TIMEOUT_SECS,
+    MUTATION_TIMEOUT_SECS, NETWORK_TIMEOUT_SECS,
 };
 use crate::modules::git::utils::{
     authorized_repo_root, canonical_dir, resolve_within_repo, split_upstream, ResolvedGitDirectory,
@@ -63,6 +62,21 @@ fn parallel_jobs<T: Send, R: Send>(items: Vec<T>, job: impl Fn(T) -> R + Sync) -
     Ok(results.into_inner().unwrap_or_else(|e| e.into_inner()))
 }
 
+fn open_repo(
+    registry: &WorkspaceRegistry,
+    repo_root: &str,
+    workspace: &WorkspaceEnv,
+) -> Result<ResolvedGitDirectory> {
+    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
+    ensure_git_available(&repo_root.workspace)?;
+    Ok(repo_root)
+}
+
+fn lossy_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into_owned())
+}
+
 pub fn resolve_repo(
     registry: &WorkspaceRegistry,
     cwd: &str,
@@ -91,38 +105,7 @@ fn resolve_repo_in_authorized(
     let canonical_root = canonical_dir(registry, &root_line, &cwd.workspace)?;
     let _ = registry.authorize(&canonical_root.local_path);
 
-    let head = match git_stdout_lines(
-        &canonical_root.workspace,
-        &canonical_root.git_path,
-        ["rev-parse", "--abbrev-ref", "HEAD"],
-    )?
-    .into_iter()
-    .next()
-    {
-        Some(h) => h,
-        None => git_stdout_line_opt(
-            &canonical_root.workspace,
-            &canonical_root.git_path,
-            ["symbolic-ref", "--short", "HEAD"],
-        )?
-        .ok_or(GitError::CommandFailed {
-            context: "failed to resolve HEAD",
-            detail: String::new(),
-        })?,
-    };
-
-    let upstream = git_stdout_line_opt(
-        &canonical_root.workspace,
-        &canonical_root.git_path,
-        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-    )?;
-
-    Ok(Some(GitRepoInfo {
-        repo_root: canonical_root.git_path,
-        branch: head.clone(),
-        upstream,
-        is_detached: head == "HEAD",
-    }))
+    repo_info_for_root(&canonical_root).map(Some)
 }
 
 pub fn panel_snapshot(
@@ -167,8 +150,7 @@ pub fn status(
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitStatusSnapshot> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     status_inner(&repo_root)
 }
 
@@ -209,8 +191,7 @@ pub fn diff(
     staged: bool,
     workspace: &WorkspaceEnv,
 ) -> Result<GitDiffResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     diff_inner(&repo_root, path, staged)
 }
 
@@ -239,10 +220,7 @@ fn diff_inner(
     )?;
     ensure_success(&output, "git diff failed")?;
 
-    let diff_text = match String::from_utf8(output.stdout) {
-        Ok(text) => text,
-        Err(e) => String::from_utf8_lossy(&e.into_bytes()).into_owned(),
-    };
+    let diff_text = lossy_text(output.stdout);
     Ok(GitDiffResult {
         diff_text,
         truncated: output.truncated,
@@ -257,8 +235,7 @@ pub fn diff_content(
     original_path: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<GitDiffContentResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let worktree_path = resolve_within_repo(&repo_root.local_path, path)?;
     let rel_path = pathspec(&repo_root.local_path, &worktree_path);
 
@@ -312,8 +289,7 @@ pub fn stage(
     paths: &[String],
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if paths.is_empty() {
         return Ok(());
     }
@@ -337,8 +313,7 @@ pub fn unstage(
     paths: &[String],
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if paths.is_empty() {
         return Ok(());
     }
@@ -386,8 +361,7 @@ pub fn discard(
     entries: &[DiscardEntry],
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if entries.is_empty() {
         return Ok(());
     }
@@ -440,8 +414,7 @@ pub fn commit(
     message: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitCommitResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let trimmed = message.trim();
     if trimmed.is_empty() {
         return Err(GitError::EmptyCommitMessage);
@@ -475,13 +448,23 @@ pub fn commit(
     })
 }
 
+pub fn cancel(
+    registry: &WorkspaceRegistry,
+    repo_root: &str,
+    command: &str,
+    workspace: &WorkspaceEnv,
+) -> Result<()> {
+    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
+    super::cancel::cancel(&repo_root.git_path, command);
+    Ok(())
+}
+
 pub fn push(
     registry: &WorkspaceRegistry,
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitPushResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
 
     let upstream = git_stdout_line_opt(
         &repo_root.workspace,
@@ -536,8 +519,7 @@ pub fn log(
     before_sha: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<GitLogEntry>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let bounded = limit.clamp(1, MAX_LOG_LIMIT);
     let count_arg = format!("--max-count={bounded}");
     let format_arg = format!("--format={LOG_FORMAT}");
@@ -655,41 +637,6 @@ fn parse_log_stdout(stdout: &str, capacity: usize) -> Vec<GitLogEntry> {
     entries
 }
 
-pub fn show_commit_diff(
-    registry: &WorkspaceRegistry,
-    repo_root: &str,
-    sha: &str,
-    workspace: &WorkspaceEnv,
-) -> Result<GitDiffResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
-    if !sha_is_safe(sha) {
-        return Err(GitError::command("git show", "invalid commit identifier"));
-    }
-    let output = run_git(
-        &repo_root.workspace,
-        Some(&repo_root.git_path),
-        [
-            OsStr::new("show"),
-            OsStr::new("--no-color"),
-            OsStr::new("--no-ext-diff"),
-            OsStr::new("--patch-with-stat"),
-            OsStr::new(sha),
-            OsStr::new("--"),
-        ],
-        DEFAULT_TIMEOUT_SECS,
-    )?;
-    ensure_success(&output, "git show failed")?;
-    let diff_text = match String::from_utf8(output.stdout) {
-        Ok(text) => text,
-        Err(e) => String::from_utf8_lossy(&e.into_bytes()).into_owned(),
-    };
-    Ok(GitDiffResult {
-        diff_text,
-        truncated: output.truncated,
-    })
-}
-
 fn parse_shortstat(tail: &str) -> (u32, u32, u32) {
     // Looks for a line like " 5 files changed, 12 insertions(+), 3 deletions(-)"
     for line in tail.lines() {
@@ -727,8 +674,7 @@ pub fn commit_files(
     sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<GitCommitFileChange>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git diff-tree", "invalid commit sha"));
     }
@@ -796,8 +742,7 @@ pub fn commit_file_diff(
     original_path: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<GitDiffContentResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git show", "invalid commit sha"));
     }
@@ -881,8 +826,7 @@ pub fn remote_url(
     name: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<Option<String>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if name.is_empty() || name.len() > 64 || !name.chars().all(is_remote_name_char) {
         return Ok(None);
     }
@@ -1009,8 +953,7 @@ pub fn fetch(
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let output = run_git(
         &repo_root.workspace,
         Some(&repo_root.git_path),
@@ -1025,8 +968,7 @@ pub fn pull_ff_only(
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     super::pull::fast_forward(&repo_root)
 }
 
@@ -1056,8 +998,7 @@ pub fn commit_reword(
     expected_sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitCommitResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let trimmed = message.trim();
     if trimmed.is_empty() {
         return Err(GitError::EmptyCommitMessage);
@@ -1083,8 +1024,7 @@ pub fn pre_commit_checks(
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitPreCommitChecksResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let mut warnings: Vec<String> = Vec::new();
 
     let name = git_stdout_line_opt(
@@ -1180,26 +1120,6 @@ fn staged_blobs_over_limit(repo_root: &ResolvedGitDirectory, raw: &[u8]) -> bool
     })
 }
 
-pub fn config_user(
-    registry: &WorkspaceRegistry,
-    repo_root: &str,
-    workspace: &WorkspaceEnv,
-) -> Result<GitConfigUserResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
-    let name = git_stdout_line_opt(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        ["config", "user.name"],
-    )?;
-    let email = git_stdout_line_opt(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        ["config", "user.email"],
-    )?;
-    Ok(GitConfigUserResult { name, email })
-}
-
 // ── Branch operations ─────────────────────────────────────────────────
 
 fn validate_ref_name(kind: &str, name: &str) -> Result<()> {
@@ -1217,8 +1137,7 @@ pub fn create_branch(
     start_point: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch name", name)?;
     let mut args: Vec<OsString> = if checkout {
         vec!["checkout".into(), "-b".into()]
@@ -1248,8 +1167,7 @@ pub fn rename_branch(
     new_name: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch name", old_name)?;
     validate_ref_name("branch name", new_name)?;
     let output = run_git(
@@ -1268,8 +1186,7 @@ pub fn delete_branch(
     remote: bool,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch name", name)?;
     let output = if remote {
         let (Some(remote_name), Some(branch)) = split_upstream(name) else {
@@ -1304,8 +1221,7 @@ pub fn merge(
     no_commit: bool,
     workspace: &WorkspaceEnv,
 ) -> Result<GitMergeResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch name", branch)?;
 
     let mut args: Vec<OsString> = vec!["merge".into()];
@@ -1373,8 +1289,7 @@ pub fn rebase(
     branch: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitRebaseResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch name", branch)?;
     let output = run_git(
         &repo_root.workspace,
@@ -1415,8 +1330,7 @@ pub fn tag_create(
     options: &GitTagCreateOptions,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("tag name", name)?;
     if !sha_is_safe(target) {
         return Err(GitError::command("git tag", "invalid target commit sha"));
@@ -1454,8 +1368,7 @@ pub fn diff_with_ref(
     path: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<GitDiffResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("ref", reference)?;
     let mut args: Vec<OsString> = vec!["diff".into(), "--no-ext-diff".into(), reference.into()];
     if let Some(p) = path.filter(|p| !p.is_empty()) {
@@ -1469,10 +1382,7 @@ pub fn diff_with_ref(
         DEFAULT_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git diff failed")?;
-    let diff_text = match String::from_utf8(output.stdout) {
-        Ok(text) => text,
-        Err(e) => String::from_utf8_lossy(&e.into_bytes()).into_owned(),
-    };
+    let diff_text = lossy_text(output.stdout);
     Ok(GitDiffResult {
         diff_text,
         truncated: output.truncated,
@@ -1486,8 +1396,7 @@ pub fn compare_branches(
     right: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitCompareResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     validate_ref_name("branch", left)?;
     validate_ref_name("branch", right)?;
     let format_arg = format!("--format={LOG_FORMAT}");
@@ -1532,8 +1441,7 @@ pub fn pull_advanced(
     strategy: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if strategy == "ff-only" {
         return super::pull::fast_forward(&repo_root);
     }
@@ -1565,8 +1473,7 @@ pub fn push_advanced(
     options: &GitPushOptions,
     workspace: &WorkspaceEnv,
 ) -> Result<GitPushResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
 
     let upstream = git_stdout_line_opt(
         &repo_root.workspace,
@@ -1661,52 +1568,12 @@ pub fn push_advanced(
     })
 }
 
-pub fn push_up_to_commit(
-    registry: &WorkspaceRegistry,
-    repo_root: &str,
-    sha: &str,
-    workspace: &WorkspaceEnv,
-) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
-    if !sha_is_safe(sha) {
-        return Err(GitError::command("git push", "invalid commit sha"));
-    }
-    let upstream = git_stdout_line_opt(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-    )?;
-    let (remote, branch) = match upstream.as_deref().map(split_upstream) {
-        Some((Some(remote), Some(branch))) => (remote, branch),
-        _ => {
-            let branch = git_stdout_line_opt(
-                &repo_root.workspace,
-                &repo_root.git_path,
-                ["rev-parse", "--abbrev-ref", "HEAD"],
-            )?
-            .filter(|b| b != "HEAD")
-            .ok_or_else(|| GitError::command("git push", "cannot push from a detached HEAD"))?;
-            ("origin".to_string(), branch)
-        }
-    };
-    let spec = format!("{sha}:refs/heads/{branch}");
-    let output = run_git(
-        &repo_root.workspace,
-        Some(&repo_root.git_path),
-        ["push", &remote, &spec],
-        MUTATION_TIMEOUT_SECS,
-    )?;
-    ensure_success(&output, "git push failed")
-}
-
 pub fn remote_list(
     registry: &WorkspaceRegistry,
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<GitRemoteEntry>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let lines = git_stdout_lines(&repo_root.workspace, &repo_root.git_path, ["remote", "-v"])?;
     let mut remotes: Vec<GitRemoteEntry> = Vec::new();
     for line in lines {
@@ -1755,8 +1622,7 @@ pub fn remote_add(
     url: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     remote_name(name)?;
     remote_url_arg(url)?;
     let output = run_git(
@@ -1774,8 +1640,7 @@ pub fn remote_remove(
     name: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     remote_name(name)?;
     let output = run_git(
         &repo_root.workspace,
@@ -1793,8 +1658,7 @@ pub fn remote_set_url(
     url: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     remote_name(name)?;
     remote_url_arg(url)?;
     let output = run_git(
@@ -1848,34 +1712,6 @@ pub fn clone(
     Ok(())
 }
 
-pub fn fetch_unshallow(
-    registry: &WorkspaceRegistry,
-    repo_root: &str,
-    workspace: &WorkspaceEnv,
-) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
-    let output = run_git(
-        &repo_root.workspace,
-        Some(&repo_root.git_path),
-        ["fetch", "--unshallow"],
-        MUTATION_TIMEOUT_SECS,
-    )?;
-    if output.exit_code == Some(0) {
-        return Ok(());
-    }
-    if output.timed_out {
-        return Err(GitError::TimedOut("git fetch --unshallow"));
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-    if stderr.contains("does not appear to be a shallow repository")
-        || stderr.contains("does not make sense")
-    {
-        return Ok(());
-    }
-    ensure_success(&output, "git fetch --unshallow failed")
-}
-
 // ── History editing ───────────────────────────────────────────────────
 
 pub fn log_filtered(
@@ -1884,8 +1720,7 @@ pub fn log_filtered(
     options: &GitLogFilterOptions,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<GitLogEntry>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let format_arg = format!("--format={LOG_FORMAT}");
     let mut args: Vec<OsString> = vec![
         "log".into(),
@@ -1960,8 +1795,7 @@ pub fn log_file(
     skip: Option<u32>,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<GitLogEntry>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') {
         return Err(GitError::InvalidPath(path.into()));
@@ -2003,8 +1837,7 @@ pub fn reset(
     target: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     let flag = match mode {
         "soft" => "--soft",
         "mixed" => "--mixed",
@@ -2040,8 +1873,7 @@ pub fn revert_commit(
     sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git revert", "invalid commit sha"));
     }
@@ -2060,8 +1892,7 @@ pub fn cherry_pick(
     sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git cherry-pick", "invalid commit sha"));
     }
@@ -2074,42 +1905,13 @@ pub fn cherry_pick(
     ensure_success(&output, "git cherry-pick failed")
 }
 
-pub fn diff_range(
-    registry: &WorkspaceRegistry,
-    repo_root: &str,
-    from: &str,
-    to: &str,
-    workspace: &WorkspaceEnv,
-) -> Result<GitDiffResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
-    validate_ref_name("from", from)?;
-    validate_ref_name("to", to)?;
-    let output = run_git(
-        &repo_root.workspace,
-        Some(&repo_root.git_path),
-        ["diff", "--no-ext-diff", from, to],
-        DEFAULT_TIMEOUT_SECS,
-    )?;
-    ensure_success(&output, "git diff failed")?;
-    let diff_text = match String::from_utf8(output.stdout) {
-        Ok(text) => text,
-        Err(e) => String::from_utf8_lossy(&e.into_bytes()).into_owned(),
-    };
-    Ok(GitDiffResult {
-        diff_text,
-        truncated: output.truncated,
-    })
-}
-
 pub fn diff_commit_vs_worktree(
     registry: &WorkspaceRegistry,
     repo_root: &str,
     sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitDiffResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git diff", "invalid commit sha"));
     }
@@ -2120,10 +1922,7 @@ pub fn diff_commit_vs_worktree(
         DEFAULT_TIMEOUT_SECS,
     )?;
     ensure_success(&output, "git diff failed")?;
-    let diff_text = match String::from_utf8(output.stdout) {
-        Ok(text) => text,
-        Err(e) => String::from_utf8_lossy(&e.into_bytes()).into_owned(),
-    };
+    let diff_text = lossy_text(output.stdout);
     Ok(GitDiffResult {
         diff_text,
         truncated: output.truncated,
@@ -2136,8 +1935,7 @@ pub fn branches_containing(
     sha: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<Vec<String>> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if !sha_is_safe(sha) {
         return Err(GitError::command("git branch", "invalid commit sha"));
     }
@@ -2187,137 +1985,106 @@ pub fn list_branches(
     repo_root: &str,
     workspace: &WorkspaceEnv,
 ) -> Result<GitBranchListResult> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
+
+    let lines = |args: &[&str]| {
+        git_stdout_lines(&repo_root.workspace, &repo_root.git_path, args).unwrap_or_default()
+    };
+    let (locals, remotes, worktrees) = thread::scope(|scope| {
+        let locals = scope.spawn(|| {
+            lines(&[
+                "branch",
+                "--sort=-committerdate",
+                "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(refname)",
+            ])
+        });
+        let remotes = scope.spawn(|| {
+            lines(&[
+                "branch",
+                "--remotes",
+                "--sort=-committerdate",
+                "--format=%(refname:short)",
+            ])
+        });
+        let worktrees = lines(&["worktree", "list", "--porcelain"]);
+        (
+            locals.join().unwrap_or_default(),
+            remotes.join().unwrap_or_default(),
+            worktrees,
+        )
+    });
 
     let mut branches: Vec<GitBranchEntry> = Vec::new();
-
-    let current_branch = git_stdout_line_opt(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        ["rev-parse", "--abbrev-ref", "HEAD"],
-    )
-    .ok()
-    .flatten();
-    let is_detached_head = current_branch.as_deref() == Some("HEAD");
-
-    if let Ok(lines) = git_stdout_lines(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        [
-            "branch",
-            "--sort=-committerdate",
-            "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)",
-        ],
-    ) {
-        for line in &lines {
-            let mut parts = line.split('\0');
-            let name = parts.next().unwrap_or("").to_string();
-            let head_marker = parts.next().unwrap_or("");
-            let upstream = parts.next().unwrap_or("").to_string();
-            let is_head = head_marker == "*";
-            if !name.is_empty() {
-                branches.push(GitBranchEntry {
-                    name,
-                    kind: "local".into(),
-                    worktree_path: None,
-                    is_head,
-                    is_detached: is_head && is_detached_head,
-                    upstream: (!upstream.is_empty()).then_some(upstream),
-                    has_local: false,
-                });
-            }
+    for line in &locals {
+        let mut parts = line.split('\0');
+        let name = parts.next().unwrap_or("").to_string();
+        let head_marker = parts.next().unwrap_or("");
+        let upstream = parts.next().unwrap_or("").to_string();
+        let is_ref = parts.next().unwrap_or("").starts_with("refs/");
+        let is_head = head_marker == "*";
+        if !name.is_empty() {
+            branches.push(GitBranchEntry {
+                name,
+                kind: "local".into(),
+                worktree_path: None,
+                is_head,
+                is_detached: is_head && !is_ref,
+                upstream: (!upstream.is_empty()).then_some(upstream),
+                has_local: false,
+            });
         }
     }
 
     // Remote-tracking branches. `origin/HEAD` is a symbolic alias for the
     // default branch, not something a user checks out, so it is filtered out.
-    if let Ok(lines) = git_stdout_lines(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        [
-            "branch",
-            "--remotes",
-            "--sort=-committerdate",
-            "--format=%(refname:short)",
-        ],
-    ) {
-        let local_names: std::collections::HashSet<String> = branches
-            .iter()
-            .filter(|b| b.kind == "local")
-            .map(|b| b.name.clone())
-            .collect();
-        for line in &lines {
-            let name = line.trim();
-            // A real remote-tracking ref always has a `remote/branch` shape. A
-            // slashless name is `origin/HEAD` shortened to `origin` (the remote's
-            // default-branch pointer, a symref), which is not something to check out.
-            if name.is_empty() || name.contains("->") || !name.contains('/') {
-                continue;
-            }
-            if name.split('/').next_back() == Some("HEAD") {
-                continue;
-            }
-            // Same-named locals stay listed too: the user may still want to
-            // check the remote out under a different local name. has_local
-            // lets the UI offer the local-branch shortcut for the default name.
-            let short = name.split_once('/').map(|(_, rest)| rest).unwrap_or(name);
-            branches.push(GitBranchEntry {
-                name: name.to_string(),
-                kind: "remote".into(),
-                worktree_path: None,
-                is_head: false,
-                is_detached: false,
-                upstream: None,
-                has_local: local_names.contains(short),
-            });
+    let local_names: std::collections::HashSet<String> = branches
+        .iter()
+        .filter(|b| b.kind == "local")
+        .map(|b| b.name.clone())
+        .collect();
+    for line in &remotes {
+        let name = line.trim();
+        // A real remote-tracking ref always has a `remote/branch` shape. A
+        // slashless name is `origin/HEAD` shortened to `origin` (the remote's
+        // default-branch pointer, a symref), which is not something to check out.
+        if name.is_empty() || name.contains("->") || !name.contains('/') {
+            continue;
         }
+        if name.split('/').next_back() == Some("HEAD") {
+            continue;
+        }
+        // Same-named locals stay listed too: the user may still want to
+        // check the remote out under a different local name. has_local
+        // lets the UI offer the local-branch shortcut for the default name.
+        let short = name.split_once('/').map(|(_, rest)| rest).unwrap_or(name);
+        branches.push(GitBranchEntry {
+            name: name.to_string(),
+            kind: "remote".into(),
+            worktree_path: None,
+            is_head: false,
+            is_detached: false,
+            upstream: None,
+            has_local: local_names.contains(short),
+        });
     }
 
-    if let Ok(lines) = git_stdout_lines(
-        &repo_root.workspace,
-        &repo_root.git_path,
-        ["worktree", "list", "--porcelain"],
-    ) {
-        let mut current_worktree: Option<String> = None;
-        let mut worktree_branch: Option<String> = None;
-        let mut worktree_bare = false;
-        let mut head_sha: Option<String> = None;
-        for line in &lines {
-            if let Some(rest) = line.strip_prefix("worktree ") {
-                if let Some(wt_path) = current_worktree.take() {
-                    if !worktree_bare {
-                        push_worktree(
-                            &mut branches,
-                            wt_path,
-                            worktree_branch.take(),
-                            head_sha.take(),
-                        );
-                    }
-                }
-                current_worktree = Some(rest.trim().to_string());
-                worktree_branch = None;
-                worktree_bare = false;
-                head_sha = None;
-            } else if let Some(rest) = line.strip_prefix("HEAD ") {
-                head_sha = Some(rest.trim().to_string());
-            } else if let Some(rest) = line.strip_prefix("branch ") {
-                let raw = rest.trim();
-                worktree_branch = Some(raw.strip_prefix("refs/heads/").unwrap_or(raw).to_string());
-            } else if line.starts_with("bare") {
-                worktree_bare = true;
-            }
+    for record in worktrees.split(|line| line.is_empty()) {
+        let field = |name: &str| record.iter().find_map(|line| line.strip_prefix(name));
+        let Some(path) = field("worktree ") else {
+            continue;
+        };
+        if record.iter().any(|line| line.starts_with("bare")) {
+            continue;
         }
-        if let Some(wt_path) = current_worktree.take() {
-            if !worktree_bare {
-                push_worktree(
-                    &mut branches,
-                    wt_path,
-                    worktree_branch.take(),
-                    head_sha.take(),
-                );
-            }
-        }
+        push_worktree(
+            &mut branches,
+            path.trim().to_string(),
+            field("branch ").map(|name| {
+                let name = name.trim();
+                name.strip_prefix("refs/heads/").unwrap_or(name).to_string()
+            }),
+            field("HEAD ").map(|sha| sha.trim().to_string()),
+        );
     }
 
     // Prefer a branch's worktree entry over its local one, except for the current
@@ -2345,12 +2112,8 @@ pub fn list_branches(
         }
     }
 
-    deduped.sort_by(|a, b| {
-        let kind_ord = |k: &str| if k == "local" { 0u8 } else { 1u8 };
-        kind_ord(&a.kind)
-            .cmp(&kind_ord(&b.kind))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    // Stable, so each group keeps git's most-recently-committed order.
+    deduped.sort_by_key(|branch| branch.kind != "local");
 
     Ok(GitBranchListResult { branches: deduped })
 }
@@ -2434,8 +2197,7 @@ pub fn checkout_branch(
     local_name: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<()> {
-    let repo_root = authorized_repo_root(registry, repo_root, workspace)?;
-    ensure_git_available(&repo_root.workspace)?;
+    let repo_root = open_repo(registry, repo_root, workspace)?;
     if branch_name.starts_with('-') || branch_name.is_empty() {
         return Err(GitError::InvalidPath(branch_name.into()));
     }
@@ -2645,65 +2407,6 @@ fn resolve_repo_head(workspace: &WorkspaceEnv, repo_root: &str) -> Option<GitRep
     }
 }
 
-/// Fetch multiple repos in parallel. Each repo reports its own result.
-pub fn workspace_snapshot(
-    registry: &WorkspaceRegistry,
-    base_dir: &str,
-    max_depth: u32,
-    workspace: &WorkspaceEnv,
-) -> Result<GitWorkspaceSnapshot> {
-    let (heads, truncated) = scan_repos_inner(registry, base_dir, max_depth, workspace)?;
-    let root = canonical_dir(registry, base_dir, workspace)?.git_path;
-
-    let mut repos: Vec<GitMultiRepoEntry> = Vec::with_capacity(heads.len());
-    let mut total_changed = 0u32;
-
-    for head in heads {
-        // Resolve full repo info with upstream, then status.
-        let (repo, status_result) = {
-            let cwd = canonical_dir(registry, &head.repo_root, workspace);
-            match cwd {
-                Ok(cwd) => {
-                    let _ = registry.authorize(&cwd.local_path);
-                    let repo = repo_info_for_root(&cwd).ok();
-                    let status = match repo.as_ref() {
-                        Some(_) => status_inner(&cwd).ok(),
-                        None => None,
-                    };
-                    (repo, status)
-                }
-                Err(_) => (None, None),
-            }
-        };
-
-        if let Some(ref s) = status_result {
-            total_changed = total_changed.saturating_add(s.changed_files.len() as u32);
-        }
-
-        let has_status = status_result.is_some();
-        repos.push(GitMultiRepoEntry {
-            repo_root: head.repo_root.clone(),
-            branch: head.branch.clone(),
-            upstream: repo.as_ref().and_then(|r| r.upstream.clone()),
-            is_detached: head.is_detached,
-            status: status_result,
-            error: if has_status {
-                None
-            } else {
-                Some("could not read repository status".to_string())
-            },
-        });
-    }
-
-    Ok(GitWorkspaceSnapshot {
-        root,
-        repos,
-        total_changed,
-        truncated,
-    })
-}
-
-/// Extracted head/upstream resolution shared by resolve_repo and workspace_snapshot.
 fn repo_info_for_root(cwd: &ResolvedGitDirectory) -> Result<GitRepoInfo> {
     let head = match git_stdout_lines(
         &cwd.workspace,
@@ -2737,62 +2440,4 @@ fn repo_info_for_root(cwd: &ResolvedGitDirectory) -> Result<GitRepoInfo> {
         upstream,
         is_detached: head == "HEAD",
     })
-}
-
-// ── Multi-repo fetch ───────────────────────────────────────────────────
-
-/// Fetch multiple repos in parallel. Each repo reports its own result.
-pub fn multi_fetch(
-    registry: &WorkspaceRegistry,
-    repo_roots: &[String],
-    workspace: &WorkspaceEnv,
-) -> Result<Vec<GitFetchResult>> {
-    if repo_roots.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // Validate all roots first.
-    let mut resolved: Vec<ResolvedGitDirectory> = Vec::with_capacity(repo_roots.len());
-    for root in repo_roots {
-        let r = authorized_repo_root(registry, root, workspace)?;
-        ensure_git_available(&r.workspace)?;
-        resolved.push(r);
-    }
-
-    let mut results = parallel_jobs(resolved, |r| {
-        let root = r.git_path;
-        let workspace = r.workspace;
-        match run_git(
-            &workspace,
-            Some(&root),
-            ["fetch", "--prune"],
-            NETWORK_TIMEOUT_SECS,
-        ) {
-            Ok(output) if output.exit_code == Some(0) => GitFetchResult {
-                repo_root: root,
-                ok: true,
-                error: None,
-            },
-            Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                let detail = if !stderr.is_empty() {
-                    stderr
-                } else {
-                    "fetch exited with non-zero status".to_string()
-                };
-                GitFetchResult {
-                    repo_root: root,
-                    ok: false,
-                    error: Some(detail),
-                }
-            }
-            Err(e) => GitFetchResult {
-                repo_root: root,
-                ok: false,
-                error: Some(e.to_string()),
-            },
-        }
-    })?;
-    results.sort_by(|a, b| a.repo_root.cmp(&b.repo_root));
-    Ok(results)
 }

@@ -53,6 +53,19 @@ pub(super) fn timestamp(value: &serde_json::Value) -> i64 {
         .unwrap_or(0)
 }
 
+/// A tool call's subject on one line, capped for display.
+fn one_line(text: &str) -> Option<String> {
+    const MAX: usize = 140;
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    if flat.chars().count() <= MAX {
+        return Some(flat);
+    }
+    Some(flat.chars().take(MAX).collect::<String>() + "…")
+}
+
 /// One piece of a turn, in the order the agent produced it.
 ///
 /// A turn is not "some prose and some tool calls", it is prose, then the tools

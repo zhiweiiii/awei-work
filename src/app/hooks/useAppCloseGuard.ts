@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Tab } from "@/modules/tabs";
 import { leafHasForegroundProcess, leafIds } from "@/modules/terminal";
+import { hasRunningTasks } from "@/modules/tasks";
 import { errorToast } from "@/lib/errorToast";
 
 async function anyTerminalBusy(tabs: Tab[]): Promise<boolean> {
@@ -24,6 +25,7 @@ async function anyTerminalBusy(tabs: Tab[]): Promise<boolean> {
 export type AppCloseBlocker = {
   dirtyEditors: number;
   busyTerminal: boolean;
+  backgroundTask: boolean;
 };
 
 async function findCloseBlocker(tabs: Tab[]): Promise<AppCloseBlocker | null> {
@@ -31,8 +33,9 @@ async function findCloseBlocker(tabs: Tab[]): Promise<AppCloseBlocker | null> {
   const dirtyEditors = tabs.filter(
     (tab) => tab.kind === "editor" && tab.dirty,
   ).length;
-  return dirtyEditors > 0 || busyTerminal
-    ? { dirtyEditors, busyTerminal }
+  const backgroundTask = hasRunningTasks();
+  return dirtyEditors > 0 || busyTerminal || backgroundTask
+    ? { dirtyEditors, busyTerminal, backgroundTask }
     : null;
 }
 

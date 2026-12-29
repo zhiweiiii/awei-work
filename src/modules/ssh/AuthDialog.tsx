@@ -1,3 +1,4 @@
+import { useFormTask, useSavedSecret } from "@/modules/ssh/useSshForm";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -8,7 +9,6 @@ import {
 import {
   connect,
   disconnect,
-  readCredential,
   saveLogin,
   type ConnectResult,
 } from "@/modules/ssh/api";
@@ -25,43 +25,19 @@ export function AuthDialog({
   onConnected: (id: number) => void;
   autoConnect?: boolean;
 }) {
-  const [secret, setSecret] = useState("");
   const [remember, setRemember] = useState(profile.remember);
-  const [loaded, setLoaded] = useState(!profile.remember);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, live, run } = useFormTask();
+  const { secret, setSecret, loaded } = useSavedSecret(
+    profile.remember ? profile.id : null,
+    setError,
+  );
   const [challenge, setChallenge] = useState<
     Extract<ConnectResult, { status: "hostKey" }>["key"] | null
   >(null);
-  const live = useRef(true);
-  const gate = useRef(false);
   const attempted = useRef(false);
-  useEffect(() => {
-    live.current = true;
-    if (profile.remember)
-      void readCredential(profile.id)
-        .then((value) => {
-          if (live.current) {
-            setSecret(value ?? "");
-            setLoaded(true);
-          }
-        })
-        .catch((error: unknown) => {
-          if (live.current) {
-            setError(String(error));
-            setLoaded(true);
-          }
-        });
-    return () => {
-      live.current = false;
-    };
-  }, [profile.id, profile.remember]);
   const submit = (fingerprint?: string) => {
-    if (gate.current || !loaded) return;
-    gate.current = true;
-    setBusy(true);
-    setError("");
-    void (async () => {
+    if (!loaded) return;
+    run(async () => {
       const result = await connect(profile, secret, fingerprint);
       if (!live.current) {
         if (result.status === "connected") await disconnect(result.id);
@@ -90,14 +66,7 @@ export function AuthDialog({
       }
       setSecret("");
       onConnected(result.id);
-    })()
-      .catch((error: unknown) => {
-        if (live.current) setError(String(error));
-      })
-      .finally(() => {
-        gate.current = false;
-        if (live.current) setBusy(false);
-      });
+    });
   };
   const submitRef = useRef(submit);
   submitRef.current = submit;

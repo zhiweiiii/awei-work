@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useFormTask } from "@/modules/ssh/useSshForm";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { readCredential, saveLogin } from "@/modules/ssh/api";
-import { updateSsh, useSsh } from "@/modules/ssh/store";
+import { saveProfile, useSsh } from "@/modules/ssh/store";
 import { validEntry, type CodeProfile } from "@/modules/ssh/entryTypes";
 
 type Document = { path: string; source: string; hash: string | null };
@@ -37,85 +38,38 @@ export function SpecialProfileForm({ editing }: { editing: string }) {
   const [document, setDocument] = useState<Document | null>(null);
   const [path, setPath] = useState(profile.scriptPath);
   const [secret, setSecret] = useState("");
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const gate = useRef(true);
-  const live = useRef(true);
-  const rememberedId =
+  const { busy, error, setError, live, run } = useFormTask();
+  const savedId =
     original?.kind === "code" && original.passwordMode === "saved"
       ? original.id
       : null;
-  const initial = useRef({
-    id: profile.id,
-    path: profile.scriptPath,
-    rememberedId,
-  });
-  useEffect(() => {
-    let cancelled = false;
-    live.current = true;
-    const identity = initial.current;
-    void Promise.all([
-      invoke<Document>("ssh_code_read", {
-        id: identity.id,
-        path: identity.path || null,
-      }),
-      identity.rememberedId
-        ? readCredential(identity.rememberedId)
-        : Promise.resolve(null),
-    ])
-      .then(([file, password]) => {
-        if (cancelled) return;
-        setDocument(file);
-        setPath(file.path);
-        setSecret(password ?? "");
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setError(String(error));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          gate.current = false;
-          setBusy(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-      live.current = false;
-    };
-  }, []);
-  const readFile = () => {
-    if (gate.current) return;
-    gate.current = true;
-    setBusy(true);
-    setError("");
-    void invoke<Document>("ssh_code_read", {
+  const loadFile = async (from: string) => {
+    const file = await invoke<Document>("ssh_code_read", {
       id: profile.id,
-      path: path || null,
-    })
-      .then((file) => {
-        if (live.current) {
-          setDocument(file);
-          setPath(file.path);
-        }
-      })
-      .catch((error: unknown) => {
-        if (live.current) setError(String(error));
-      })
-      .finally(() => {
-        gate.current = false;
-        if (live.current) setBusy(false);
-      });
+      path: from || null,
+    });
+    if (!live.current) return;
+    setDocument(file);
+    setPath(file.path);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The form is keyed by connection, so this loads once.
+  useEffect(() => {
+    run(async () => {
+      const [, password] = await Promise.all([
+        loadFile(profile.scriptPath),
+        savedId ? readCredential(savedId) : null,
+      ]);
+      if (live.current) setSecret(password ?? "");
+    });
+  }, []);
+  const readFile = () => run(() => loadFile(path));
   return (
     <form
       className="grid max-h-[65vh] gap-3 overflow-y-auto pr-1 text-xs"
       onSubmit={(event) => {
         event.preventDefault();
-        if (gate.current || !document) return;
-        gate.current = true;
-        setBusy(true);
-        setError("");
-        void (async () => {
+        if (!document) return;
+        run(async () => {
           if (path !== document.path) throw new Error("请先加载所选脚本文件");
           const next = {
             ...profile,
@@ -136,26 +90,11 @@ export function SpecialProfileForm({ editing }: { editing: string }) {
           await saveLogin(
             next.id,
             next.passwordMode === "saved" ? secret : null,
-            () =>
-              updateSsh((config) => ({
-                ...config,
-                profiles: original
-                  ? config.profiles.map((item) =>
-                      item.id === next.id ? next : item,
-                    )
-                  : [...config.profiles, next],
-              })),
+            () => saveProfile(next, !original),
           );
           if (live.current)
             useSsh.setState({ editing: null, selected: next.id });
-        })()
-          .catch((error: unknown) => {
-            if (live.current) setError(String(error));
-          })
-          .finally(() => {
-            gate.current = false;
-            if (live.current) setBusy(false);
-          });
+        });
       }}
     >
       <div className="grid grid-cols-2 gap-3">

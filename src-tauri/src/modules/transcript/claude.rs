@@ -471,15 +471,7 @@ fn call_subject(input: Option<&Value>) -> Option<String> {
     let raw = SUBJECT_KEYS
         .iter()
         .find_map(|key| input.get(*key).and_then(Value::as_str))?;
-    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.is_empty() {
-        return None;
-    }
-    const MAX: usize = 140;
-    if flat.chars().count() <= MAX {
-        return Some(flat);
-    }
-    Some(flat.chars().take(MAX).collect::<String>() + "…")
+    super::one_line(raw)
 }
 
 /// Write each `tool_result` in this entry back into the call it answers.

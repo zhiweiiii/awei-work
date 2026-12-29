@@ -1,19 +1,16 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-
-use shared_child::SharedChild;
 
 use crate::modules::git::errors::{GitError, Result};
 use crate::modules::git::types::{
     GitOutput, TextSource, DEFAULT_TIMEOUT_SECS, MAX_FILE_BYTES, MAX_OUTPUT_BYTES,
     MAX_TIMEOUT_SECS, MIN_GIT_VERSION,
 };
+use crate::modules::proc::run::{run_with_child, RunError};
 use crate::modules::workspace::WorkspaceEnv;
 
 #[derive(Clone)]
@@ -143,20 +140,10 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let output = run_git(workspace, Some(cwd), args, DEFAULT_TIMEOUT_SECS)?;
-    if output.timed_out {
-        return Err(GitError::TimedOut("git command"));
-    }
-    if output.exit_code != Some(0) {
-        return Ok(None);
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let line = stdout.lines().next().unwrap_or("").trim();
-    if line.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(line.to_string()))
-    }
+    let line = git_stdout_lines(workspace, cwd, args)?.into_iter().next();
+    Ok(line
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty()))
 }
 
 /// Run git, returning multiple stdout lines (UTF-8). Empty trailing lines stripped.
@@ -264,86 +251,20 @@ where
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GCM_INTERACTIVE", "Never")
         .env("GCM_PROVIDER", "")
-        .env("LC_ALL", "C")
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    crate::modules::proc::hide_console(&mut cmd);
-
-    let child = Arc::new(SharedChild::spawn(&mut cmd).map_err(|e| GitError::Spawn(e.to_string()))?);
-    let process_job =
-        crate::modules::proc::job::ProcessJob::create_for(child.id()).map_err(|e| {
-            let _ = child.kill();
-            let _ = child.wait();
-            GitError::Io(e)
-        })?;
-    let input_handle = stdin.map(|bytes| {
-        let bytes = bytes.to_vec();
-        let pipe = child.take_stdin();
-        thread::spawn(move || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut pipe = pipe.ok_or_else(|| std::io::Error::other("no stdin pipe"))?;
-            pipe.write_all(&bytes)
-        })
-    });
-    let mut stdout_pipe = child
-        .take_stdout()
-        .ok_or_else(|| GitError::Spawn("no stdout pipe".into()))?;
-    let mut stderr_pipe = child
-        .take_stderr()
-        .ok_or_else(|| GitError::Spawn("no stderr pipe".into()))?;
-
-    let stdout_handle = thread::spawn(move || drain(&mut stdout_pipe, 64 * 1024));
-    let stderr_handle = thread::spawn(move || drain(&mut stderr_pipe, 4 * 1024));
-
-    let (tx, rx) = mpsc::channel();
-    let waiter = Arc::clone(&child);
-    thread::spawn(move || {
-        let _ = tx.send(waiter.wait());
-    });
-
-    let waited = rx.recv_timeout(dur);
-    drop(process_job);
-    let (exit_code, timed_out) = match waited {
-        Ok(Ok(status)) => (status.code(), false),
-        Ok(Err(e)) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(GitError::Io(e));
-        }
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            (None, true)
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(GitError::Spawn("git wait thread disconnected".into()));
-        }
-    };
-    if let Some(input) = input_handle {
-        let result = input
-            .join()
-            .map_err(|_| GitError::Spawn("git input worker failed".into()))?;
-        if !timed_out && exit_code == Some(0) {
-            result.map_err(GitError::Io)?;
-        }
-    }
-
-    let (stdout, stdout_truncated) = stdout_handle.join().unwrap_or((Vec::new(), false));
-    let (stderr, _stderr_truncated) = stderr_handle.join().unwrap_or((Vec::new(), false));
-
+        .env("LC_ALL", "C");
+    let output = run_with_child(&mut cmd, stdin, dur, MAX_OUTPUT_BYTES, |child| {
+        super::cancel::track(cwd, &args, child)
+    })
+    .map_err(|e| match e {
+        RunError::Spawn(e) => GitError::Spawn(e.to_string()),
+        RunError::Io(e) => GitError::Io(e),
+    })?;
     Ok(GitOutput {
-        stdout,
-        stderr,
-        exit_code,
-        timed_out,
-        truncated: stdout_truncated,
+        stdout: output.stdout,
+        stderr: output.stderr,
+        exit_code: output.exit_code,
+        timed_out: output.timed_out,
+        truncated: output.stdout_truncated,
     })
 }
 
@@ -415,28 +336,4 @@ fn decode_text(bytes: Vec<u8>) -> TextSource {
         Ok(text) => TextSource::Text(text),
         Err(e) => TextSource::Text(String::from_utf8_lossy(&e.into_bytes()).into_owned()),
     }
-}
-
-fn drain<R: Read>(reader: &mut R, prealloc: usize) -> (Vec<u8>, bool) {
-    let mut out: Vec<u8> = Vec::with_capacity(prealloc.min(MAX_OUTPUT_BYTES));
-    let mut buf = [0u8; 16 * 1024];
-    let mut truncated = false;
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                if out.len() >= MAX_OUTPUT_BYTES {
-                    truncated = true;
-                    continue;
-                }
-                let take = (MAX_OUTPUT_BYTES - out.len()).min(n);
-                out.extend_from_slice(&buf[..take]);
-                if take < n {
-                    truncated = true;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    (out, truncated)
 }

@@ -11,6 +11,7 @@ import { PetToggle } from "./PetToggle";
 import { ScheduleButton } from "./ScheduleButton";
 import { WebStatusBadge } from "./WebStatusBadge";
 import { LspStatusPill } from "@/modules/lsp";
+import { TaskBar } from "@/modules/tasks";
 
 type Props = {
   windowBar: ReactNode;
@@ -55,6 +56,7 @@ export function StatusBar({
         {sshWindows}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+        <TaskBar />
         <LspStatusPill filePath={activeFilePath ?? null} />
         <PetToggle />
         <ClaudeUsageButton />

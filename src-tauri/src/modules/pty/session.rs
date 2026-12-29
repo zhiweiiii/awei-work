@@ -98,8 +98,6 @@ pub struct Session {
     // Set by the waiter once the child exits, so pty_open can reap a shell
     // that died before it was registered.
     pub(super) exited: Arc<AtomicBool>,
-    /// Display metadata for the web page's session list.
-    pub cwd: Option<String>,
     pub(super) leaf_id: Option<u32>,
     /// The coding agent running in this shell, as its own OSC markers
     /// announced it. Both the gate for reading an agent transcript - a
@@ -770,7 +768,6 @@ pub fn spawn(
         writer: writer.clone(),
         master: Mutex::new(SerializedMaster(Some(pair.master))),
         exited: exited.clone(),
-        cwd,
         leaf_id,
         agent: agent_name.clone(),
         agy_runtime,

@@ -10,7 +10,7 @@ import {
   currentWorkspaceScopeKey,
   parseWorkspaceScopeKey,
 } from "@/modules/workspace";
-import { joinPath } from "@/modules/explorer/lib/useFileTree";
+import { joinPath } from "@/lib/pathIdentity";
 import {
   setDiffCollapseUnchanged,
   setDiffContextLines,

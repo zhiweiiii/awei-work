@@ -1,3 +1,4 @@
+import { Label } from "@/settings/components/Label";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -484,13 +485,5 @@ export function ThemesSection() {
         )}
       </section>
     </div>
-  );
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
   );
 }

@@ -1017,7 +1017,7 @@ const USER_MARK = /^[>❯›]\s?/;
 const MENU_ITEM = /^[>❯›]\s*\d+[.)]\s/;
 
 /** A line with its frame removed. */
-export function stripChrome(line: string): string {
+function stripChrome(line: string): string {
   return line.replace(CHROME, " ").replace(/\s+$/, "").replace(/^\s+/, "");
 }
 
@@ -1139,7 +1139,7 @@ function isWidget(text: string): boolean {
  *  introduces something the user said. Anything it gets wrong degrades into a
  *  slightly oddly-split bubble rather than lost text, and the raw screen stays
  *  one tap away. */
-export function toBlocks(body: string[]): Block[] {
+function toBlocks(body: string[]): Block[] {
   const blocks: Block[] = [];
   let cur: Block | null = null;
 
@@ -1712,7 +1712,7 @@ function markEchoes(blocks: Block[], sent: string[]): Block[] {
 
 /** Which tool just took over the screen, if we recognise it. Used only to
  *  label the moment it started — everything after that is read generically. */
-export function detectProgram(screen: string[]): string | null {
+function detectProgram(screen: string[]): string | null {
   const text = screen.join("\n");
   if (/claude code|anthropic|welcome back|opus\s*\d/i.test(text))
     return "Claude Code";

@@ -52,7 +52,7 @@ import {
   COMPACT_CONTENT,
   COMPACT_ITEM,
 } from "@/modules/explorer/lib/menuItemClass";
-import { joinPath } from "@/modules/explorer/lib/useFileTree";
+import { joinPath } from "@/lib/pathIdentity";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
 import {
@@ -83,21 +83,21 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { PushDialog } from "./PushDialog";
+import { runTask } from "@/modules/tasks";
+import {
+  type GitTarget,
+  publishInBackground,
+  pushInBackground,
+  useGitStage,
+} from "./backgroundGit";
 import { gitDialogLayout } from "./gitDialogLayout";
 import {
   repositoryTargetIsPending,
   type SourceControlRepositoryTarget,
 } from "./repositoryTarget";
-import type {
-  PushAdvancedOptions,
-  PushAllResult,
-  PushPlan,
-  RepoSyncItem,
-  SyncProgress,
-} from "./useMultiRepoSourceControl";
+import type { RepoSyncItem, SyncProgress } from "./useMultiRepoSourceControl";
 import { type RemoteStep, RemoteStatusRow } from "./RemoteStatusRow";
-import type { RepoStatusEntry } from "./useRepoStatuses";
+import { type RepoStatusEntry, repoDisplayName } from "./useRepoStatuses";
 import type { SourceControlSummary } from "./useSourceControl";
 import { changeTreeRows, type ChangeTreeRow } from "./lib/changeTree";
 import {
@@ -136,18 +136,13 @@ type Props = {
   /** Live per-repo Sync state; rendered above the change list while present. */
   syncProgress?: SyncProgress | null;
   onDismissSyncProgress?: () => void;
-  /** Survey what a push would send, for the confirmation dialog. */
-  buildPushPlan?: () => Promise<PushPlan>;
-  /** Push with options (force) via the advanced push dialog. */
-  pushAllAdvanced?: (
-    plan: PushPlan,
-    options: PushAdvancedOptions,
-  ) => Promise<PushAllResult>;
   /** Open the remote manager for the active repo. */
   onManageRemotes?: () => void;
   /** Open the clone dialog (used from the no-repo state). */
   onCloneRepository?: () => void;
 };
+
+let nextRequestId = 1;
 
 function syncPhaseText(phase: RepoSyncItem["phase"]): {
   text: string;
@@ -168,19 +163,14 @@ function syncPhaseText(phase: RepoSyncItem["phase"]): {
         text: `已拉取 ${phase.commits} 个提交`,
         tone: "good",
       };
-    case "pushing":
-      return { text: `正在推送 ${phase.commits} 个提交`, tone: "active" };
-    case "pushed":
-      return {
-        text: `已推送 ${phase.commits} 个提交`,
-        tone: "good",
-      };
     case "up-to-date":
       return { text: "已是最新", tone: "muted" };
     case "no-upstream":
       return { text: "没有上游分支", tone: "warn" };
     case "diverged":
       return { text: "已分叉，需手动处理", tone: "warn" };
+    case "cancelled":
+      return { text: "已取消", tone: "muted" };
     case "failed":
       return { text: phase.error, tone: "bad" };
   }
@@ -205,8 +195,7 @@ function SyncProgressList({
     (i) =>
       i.phase.kind !== "pending" &&
       i.phase.kind !== "fetching" &&
-      i.phase.kind !== "pulling" &&
-      i.phase.kind !== "pushing",
+      i.phase.kind !== "pulling",
   ).length;
   return (
     <div className="shrink-0 border-b border-border/50 px-3 py-2">
@@ -347,33 +336,17 @@ function ScopedSourceControlPanel({
   refreshAllRepoStatuses,
   syncProgress,
   onDismissSyncProgress,
-  buildPushPlan,
-  pushAllAdvanced,
   onManageRemotes,
   onCloneRepository,
 }: Omit<Props, "headerExtra"> & { actionsHost: HTMLElement | null }) {
   const repoList = useMemo(() => repos ?? [], [repos]);
-  const [pushPlan, setPushPlan] = useState<PushPlan | null>(null);
   const repoCount = repoList.length;
-  const scm = useSourceControlPanel(
-    open,
-    sourceControl,
-    onOpenDiff,
-    repoList,
-    {
-      entries: repoStatusEntries ?? [],
-      applyStatus: applyRepoStatus ?? (() => {}),
-      refreshRepo: refreshRepoStatus ?? (async () => {}),
-      refreshAll: refreshAllRepoStatuses ?? (async () => {}),
-    },
-    useMemo(
-      () => ({
-        buildPushPlan,
-        onPreviewPush: setPushPlan,
-      }),
-      [buildPushPlan],
-    ),
-  );
+  const scm = useSourceControlPanel(open, sourceControl, onOpenDiff, repoList, {
+    entries: repoStatusEntries ?? [],
+    applyStatus: applyRepoStatus ?? (() => {}),
+    refreshRepo: refreshRepoStatus ?? (async () => {}),
+    refreshAll: refreshAllRepoStatuses ?? (async () => {}),
+  });
   const refreshAnimationRef = useRef<number | null>(null);
   const [refreshAnimating, setRefreshAnimating] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -503,29 +476,58 @@ function ScopedSourceControlPanel({
     }
     if (!useCommitMessageDraftStore.getState().begin(draftKey)) return;
     try {
-      const message = await native.gitGenerateCommitMessage(
-        roots,
-        LOCAL_WORKSPACE,
-        backend,
-        gatewayModel,
-      );
-      const applied = useCommitMessageDraftStore
-        .getState()
-        .finish(draftKey, message);
-      if (!applied)
-        toast.info(`${label}：提交信息已生成，保留你手动修改的内容`);
+      await runTask(`生成提交信息 ${label}`, async (_report, signal) => {
+        const requestId = nextRequestId++;
+        const message = await Promise.race([
+          native.gitGenerateCommitMessage(
+            requestId,
+            roots,
+            LOCAL_WORKSPACE,
+            backend,
+            gatewayModel,
+          ),
+          // A gateway request cannot be recalled, so stop waiting for it.
+          new Promise<never>((_, reject) =>
+            signal.addEventListener("abort", () => {
+              void native.gitCancelCommitMessage(requestId).catch(() => {});
+              reject(new Error("已取消"));
+            }),
+          ),
+        ]);
+        return useCommitMessageDraftStore.getState().finish(draftKey, message)
+          ? "已填入"
+          : "已生成，保留你手动修改的内容";
+      });
     } catch (error) {
-      useCommitMessageDraftStore.getState().finish(draftKey);
       errorToast(`${label}：生成提交信息失败`, error);
+    } finally {
+      useCommitMessageDraftStore.getState().finish(draftKey);
     }
   }, [draftKey, scm.repoGroups, scm.repo, sourceControl.repo]);
   const changedCount = scm.fileEntries.length;
+  const activeRoot = scm.repo?.repoRoot ?? null;
+  const repoTargets = useMemo<GitTarget[]>(
+    () =>
+      (repoList.length > 1
+        ? repoList.map((repo) => repo.repoRoot)
+        : activeRoot
+          ? [activeRoot]
+          : []
+      ).map((repoRoot) => ({ repoRoot, name: repoDisplayName(repoRoot) })),
+    [repoList, activeRoot],
+  );
+  const pushing = useGitStage(
+    "pushing",
+    repoTargets.map((target) => target.repoRoot),
+  );
+  const activePushing = useGitStage("pushing", activeRoot ? [activeRoot] : []);
+  const targetLabel =
+    repoTargets.length > 1
+      ? `${repoTargets.length} 个仓库`
+      : (repoTargets[0]?.name ?? "");
   const hasUpstream = !!scm.status?.upstream;
   const canFetch =
-    hasUpstream &&
-    !fixedTargetPending &&
-    !scm.actionBusy &&
-    !sourceControl.busyAction;
+    hasUpstream && !fixedTargetPending && !scm.actionBusy && !pushing;
 
   const footerFeedback = useMemo(() => {
     if (scm.actionError)
@@ -572,8 +574,19 @@ function ScopedSourceControlPanel({
   }, [scm]);
 
   const handleFetch = useCallback(() => {
-    void sourceControl.runRemoteAction("sync");
-  }, [sourceControl]);
+    void runTask(`同步 ${targetLabel}`, async (report, signal) => {
+      report("正在获取并拉取");
+      const result = await sourceControl.sync(signal);
+      if (signal.aborted || !scm.isCurrent()) return null;
+      if (result.ok)
+        return result.action === "pull" ? "已拉取新提交" : "已完成";
+      throw new Error(
+        result.blocked === "diverged"
+          ? "本地与远程已分叉，请先拉取并合并"
+          : (result.error ?? "没有可同步的远程"),
+      );
+    }).catch(() => {});
+  }, [scm, sourceControl, targetLabel]);
 
   const handlePull = useCallback(async () => {
     await scm.runAction("pull", async (workspace, ensureCurrent) => {
@@ -626,12 +639,22 @@ function ScopedSourceControlPanel({
     });
   }, [scm]);
 
+  const startPush = useCallback(
+    async (start: () => Promise<unknown>) => {
+      scm.clearFeedback();
+      try {
+        await start();
+      } catch (error) {
+        if (scm.isCurrent()) scm.reportError(error);
+      }
+    },
+    [scm],
+  );
+
   const handlePublish = useCallback(async () => {
-    const root = scm.repo?.repoRoot;
-    if (!root) return;
-    await scm.runAction("push", async (workspace, ensureCurrent) => {
-      const remotes = await native.gitRemoteList(root, workspace);
-      ensureCurrent();
+    if (!activeRoot) return;
+    await startPush(async () => {
+      const remotes = await native.gitRemoteList(activeRoot, LOCAL_WORKSPACE);
       const remote =
         remotes.find((item) => item.name === "origin") ??
         (remotes.length === 1 ? remotes[0] : undefined);
@@ -643,24 +666,26 @@ function ScopedSourceControlPanel({
             : "有多个远程仓库且没有 origin，请在终端指定推送目标。",
         );
       }
-      await native.gitPushAdvanced(root, { remote: remote.name });
-      ensureCurrent();
-      await scm.refresh();
-      toast.success(`已发布到 ${remote.name}`);
+      await publishInBackground(
+        { repoRoot: activeRoot, name: repoDisplayName(activeRoot) },
+        remote.name,
+      );
     });
-  }, [onManageRemotes, scm]);
+  }, [activeRoot, onManageRemotes, startPush]);
 
-  const handlePushPreview = useCallback(async () => {
-    if (!buildPushPlan) {
-      await scm.push();
-      return;
-    }
-    await scm.runAction("push-preview", async (_workspace, ensureCurrent) => {
-      const plan = await buildPushPlan();
-      ensureCurrent();
-      setPushPlan(plan);
-    });
-  }, [buildPushPlan, scm]);
+  const handlePush = useCallback(async () => {
+    if (!activeRoot) return;
+    await startPush(() =>
+      pushInBackground([
+        { repoRoot: activeRoot, name: repoDisplayName(activeRoot) },
+      ]),
+    );
+  }, [activeRoot, startPush]);
+
+  const handlePushAll = useCallback(
+    () => startPush(() => pushInBackground(repoTargets)),
+    [repoTargets, startPush],
+  );
 
   const rows = useMemo<RowDescriptor[]>(() => {
     const result: RowDescriptor[] = [];
@@ -845,8 +870,7 @@ function ScopedSourceControlPanel({
     if (scm.repo)
       onOpenHistory?.(scm.repo.repoRoot, scm.status?.branch ?? null);
   };
-  const committing =
-    scm.actionBusy === "commit" || scm.actionBusy === "commit-and-push";
+  const committing = scm.actionBusy === "commit";
   const commitLabel = committing
     ? "正在提交"
     : stagedCount === 0
@@ -860,7 +884,7 @@ function ScopedSourceControlPanel({
     publish: handlePublish,
     merge: handleMergeRemote,
     pull: handlePull,
-    push: handlePushPreview,
+    push: handlePush,
   };
 
   return (
@@ -946,11 +970,12 @@ function ScopedSourceControlPanel({
                       disabled={
                         (!scm.canPush && repoCount <= 1) ||
                         fixedTargetPending ||
+                        pushing ||
                         !!scm.actionBusy
                       }
-                      onSelect={() => void handlePushPreview()}
+                      onSelect={() => void handlePushAll()}
                     >
-                      {repoCount > 1 ? "推送全部仓库…" : "推送…"}
+                      {repoCount > 1 ? "推送全部仓库" : "推送"}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {repoCount <= 1 ? (
@@ -1131,11 +1156,14 @@ function ScopedSourceControlPanel({
                             COMPACT_ITEM,
                             "h-auto flex-col items-start gap-0.5 py-1.5",
                           )}
+                          disabled={pushing}
                           onSelect={() => submitCommit(true)}
                         >
                           <span>提交并推送</span>
                           <span className="text-[10px] leading-snug text-muted-foreground">
-                            先拉取远程提交，推送前可确认内容
+                            {pushing
+                              ? "正在推送，完成后可用"
+                              : "先拉取远程提交，再在后台提交和推送"}
                           </span>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -1147,16 +1175,8 @@ function ScopedSourceControlPanel({
               <RemoteStatusRow
                 status={scm.status}
                 emphasized={scm.allClean}
-                running={
-                  pullBusy ||
-                  scm.actionBusy === "push" ||
-                  scm.actionBusy === "push-preview"
-                }
-                disabled={
-                  !!scm.actionBusy ||
-                  !!sourceControl.busyAction ||
-                  fixedTargetPending
-                }
+                running={pullBusy || (activePushing && !committing)}
+                disabled={!!scm.actionBusy || pushing || fixedTargetPending}
                 onStep={(step) => void remoteStep[step]()}
               />
 
@@ -1244,20 +1264,6 @@ function ScopedSourceControlPanel({
           </>
         ) : null}
       </div>
-
-      <PushDialog
-        open={pushPlan !== null}
-        onOpenChange={(o) => {
-          if (!o) setPushPlan(null);
-        }}
-        plan={pushPlan}
-        onPush={(plan, options) =>
-          pushAllAdvanced
-            ? pushAllAdvanced(plan, options)
-            : Promise.reject(new Error("Push operation is unavailable"))
-        }
-        syncProgress={syncProgress}
-      />
 
       <AlertDialog
         open={scm.pendingDiscard !== null}

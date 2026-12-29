@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -6,11 +5,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { native } from "@/lib/native";
 import { FileDiffIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback } from "react";
+import { DialogQueryState } from "./DialogQueryState";
 import { useAsyncQuery } from "@/modules/command-palette/hooks/useAsyncQuery";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
 
@@ -62,29 +61,22 @@ export function WorkingTreeDiffDialog({
             {refName} 与工作区（在 {repoName} 中）。
           </DialogDescription>
         </DialogHeader>
-        {busy ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-[11px] text-muted-foreground">
-            <Spinner className="size-3" />
-            加载差异中…
-          </div>
-        ) : error ? (
-          <div className="grid gap-2 py-6 text-center">
-            <div className="px-4 text-xs text-destructive">{error}</div>
-            <div className="flex justify-center">
-              <Button variant="ghost" size="sm" onClick={retry}>
-                重试
-              </Button>
+        <DialogQueryState
+          busy={busy}
+          label="加载差异中…"
+          error={error}
+          onRetry={retry}
+        >
+          {diff?.diffText ? (
+            <pre className="max-h-96 overflow-y-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-snug whitespace-pre-wrap break-all text-foreground/85">
+              {diff.diffText}
+            </pre>
+          ) : (
+            <div className="py-6 text-center text-[11px] text-muted-foreground">
+              无差异。
             </div>
-          </div>
-        ) : diff?.diffText ? (
-          <pre className="max-h-96 overflow-y-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-snug whitespace-pre-wrap break-all text-foreground/85">
-            {diff.diffText}
-          </pre>
-        ) : (
-          <div className="py-6 text-center text-[11px] text-muted-foreground">
-            无差异。
-          </div>
-        )}
+          )}
+        </DialogQueryState>
         {diff?.truncated ? (
           <div className="text-[10px] text-muted-foreground/60">
             差异已截断。

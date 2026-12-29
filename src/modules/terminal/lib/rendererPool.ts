@@ -23,7 +23,7 @@ import {
 import { createTerminalLinkHandler } from "./terminalLinks";
 import { pasteIntoTerminal } from "./terminalPaste";
 
-export const POOL_MAX_SIZE = 5;
+const POOL_MAX_SIZE = 5;
 const FIT_DEBOUNCE_MS = 8;
 const PTY_RESIZE_DEBOUNCE_MS = 256;
 const SNAPSHOT_SCROLLBACK_CAP = 5_000;
@@ -46,7 +46,7 @@ export type SlotAdapter = {
   storeSnapshot(leafId: number, out: SerializeOutput): void;
 };
 
-export type LeafBridge = {
+type LeafBridge = {
   writeToPty(data: string): void;
   resizePty(cols: number, rows: number): void;
   // Force a SIGWINCH on the underlying PTY at the given dims. Implemented
@@ -737,7 +737,11 @@ function scheduleUnhide(slot: Slot, stale: boolean): void {
         } catch {}
       }
       const buf = slot.term.buffer.active;
-      if (buf.type === "normal" && buf.baseY > 0 && buf.viewportY >= buf.baseY) {
+      if (
+        buf.type === "normal" &&
+        buf.baseY > 0 &&
+        buf.viewportY >= buf.baseY
+      ) {
         syncViewportScroll(slot, null);
       }
       const leafId = slot.currentLeafId;

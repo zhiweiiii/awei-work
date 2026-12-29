@@ -17,7 +17,6 @@ fn bashrc_script() -> &'static str {
 pub enum ShellQuoteKind {
     Powershell,
     Posix,
-    Fish,
     Cmd,
     Unknown,
 }

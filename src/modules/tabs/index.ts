@@ -1,13 +1,8 @@
-export { TabBar, TabIcon } from "./TabBar";
+export { TabBar } from "./TabBar";
 export { TabSwitcherHud } from "./TabSwitcherHud";
-export {
-  useTabSwitcher,
-  type TabSwitcherState,
-} from "./lib/useTabSwitcher";
-export { labelFor } from "./lib/tabLabel";
+export { useTabSwitcher } from "./lib/useTabSwitcher";
 export {
   MAX_PANES_PER_TAB,
-  DEFAULT_SPACE_ID,
   useTabs,
   nextActiveInSpace,
   type Tab,
@@ -18,7 +13,6 @@ export {
   type GitDiffTab,
   type GitHistoryTab,
   type GitCommitFileDiffTab,
-  type TabPatch,
 } from "./lib/useTabs";
 export { useWorkspaceCwd } from "./lib/useWorkspaceCwd";
 export { useWindowTitle } from "./lib/useWindowTitle";

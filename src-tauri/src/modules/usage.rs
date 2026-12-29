@@ -14,13 +14,13 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::modules::proc::run::{drain, run};
 use serde::Serialize;
 use serde_json::{json, Value};
-use shared_child::SharedChild;
 use tokio::sync::watch;
 
 struct Inflight<T: Clone> {
@@ -202,21 +202,6 @@ pub fn parse(raw: &str) -> (Option<UsageWindow>, Vec<UsageWindow>) {
     (session, weeks)
 }
 
-fn drain<R: std::io::Read>(reader: &mut R) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    while let Ok(read) = reader.read(&mut buf) {
-        if read == 0 {
-            break;
-        }
-        if out.len() < MAX_OUTPUT_BYTES {
-            let take = (MAX_OUTPUT_BYTES - out.len()).min(read);
-            out.extend_from_slice(&buf[..take]);
-        }
-    }
-    out
-}
-
 fn fetch() -> Usage {
     let executable = match which::which("claude.exe").or_else(|_| which::which("claude.cmd")) {
         Ok(path) => path,
@@ -229,59 +214,21 @@ fn fetch() -> Usage {
         }
     };
     let mut cmd = Command::new(executable);
-    cmd.args(["-p", "/usage"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    crate::modules::proc::hide_console(&mut cmd);
-
-    let child = match SharedChild::spawn(&mut cmd) {
-        Ok(child) => Arc::new(child),
-        Err(e) => {
+    cmd.args(["-p", "/usage"]);
+    let output = match run(&mut cmd, None, TIMEOUT, MAX_OUTPUT_BYTES) {
+        Ok(output) => output,
+        Err(error) => {
             return Usage {
                 fetched_at: now_secs(),
-                error: Some(format!("无法启动 claude：{e}")),
+                error: Some(format!("无法启动 claude：{error}")),
                 ..Usage::default()
             }
         }
     };
-    let process_job = match crate::modules::proc::job::ProcessJob::create_for(child.id()) {
-        Ok(job) => job,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Usage {
-                fetched_at: now_secs(),
-                error: Some(format!("无法管理 claude 进程：{error}")),
-                ..Usage::default()
-            };
-        }
-    };
-    let stdout = child.take_stdout();
-    let stderr = child.take_stderr();
-    let out_handle = thread::spawn(move || stdout.map(|mut p| drain(&mut p)).unwrap_or_default());
-    let err_handle = thread::spawn(move || stderr.map(|mut p| drain(&mut p)).unwrap_or_default());
-
-    let (tx, rx) = mpsc::channel();
-    let waiter = Arc::clone(&child);
-    thread::spawn(move || {
-        let _ = tx.send(waiter.wait());
-    });
-    let waited = rx.recv_timeout(TIMEOUT);
-    drop(process_job);
-    let timed_out = match waited {
-        Ok(Ok(_)) => false,
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            true
-        }
-    };
-
-    let raw = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    let raw = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let (session, weeks) = parse(&raw);
-    let error = if timed_out {
+    let error = if output.timed_out {
         Some("查询超时".to_string())
     } else if session.is_none() && weeks.is_empty() {
         // Nothing recognizable came back. Prefer the tool's own complaint.
@@ -572,7 +519,7 @@ fn fetch_codex() -> CodexUsage {
         }
     });
     let stderr_reader =
-        stderr.map(|stderr| thread::spawn(move || drain(&mut BufReader::new(stderr))));
+        stderr.map(|stderr| thread::spawn(move || drain(stderr, MAX_OUTPUT_BYTES).0));
     let result = rx.recv_timeout(TIMEOUT);
     // The app-server is only a read probe. End it immediately after the one
     // response so it cannot outlive awei-work or compete with an open Codex TUI.

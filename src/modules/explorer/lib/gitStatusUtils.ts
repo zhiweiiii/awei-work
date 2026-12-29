@@ -1,13 +1,7 @@
-import type {
-  GitChangedFile,
-  GitStatusSnapshot,
-} from "@/lib/native";
+import { normalizePath } from "@/lib/pathIdentity";
+import type { GitChangedFile, GitStatusSnapshot } from "@/lib/native";
 
 export type GitStatusCode = "M" | "A" | "D" | "U" | "R";
-
-export function normalizePath(path: string): string {
-  return path.replace(/\\/g, "/").replace(/\/+$/, "");
-}
 
 function normalizeStatusCode(status: string): GitStatusCode {
   switch (status.trim().toUpperCase()) {
@@ -26,7 +20,7 @@ function normalizeStatusCode(status: string): GitStatusCode {
   }
 }
 
-export function statusCodeForFile(file: GitChangedFile): GitStatusCode {
+function statusCodeForFile(file: GitChangedFile): GitStatusCode {
   if (file.untracked) return "U";
   if (file.indexStatus === "U" || file.worktreeStatus === "U") return "U";
   const primary = file.unstaged ? file.worktreeStatus : file.indexStatus;
@@ -85,7 +79,7 @@ function uniqueRoots(roots: Array<string | null | undefined>): string[] {
   return out;
 }
 
-export function repoRelativePath(
+function repoRelativePath(
   absolutePath: string,
   roots: string[],
 ): string | null {

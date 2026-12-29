@@ -17,9 +17,9 @@
 
 import type { GitLogEntry } from "@/lib/native";
 
-export type LaneColor = string;
+type LaneColor = string;
 
-export const LANE_COLORS: LaneColor[] = [
+const LANE_COLORS: LaneColor[] = [
   "#60a5fa", // blue-400
   "#c084fc", // purple-400
   "#34d399", // emerald-400
@@ -30,7 +30,7 @@ export const LANE_COLORS: LaneColor[] = [
   "#a3e635", // lime-400
 ];
 
-export function laneColor(index: number): LaneColor {
+function laneColor(index: number): LaneColor {
   return LANE_COLORS[index % LANE_COLORS.length];
 }
 
@@ -180,7 +180,10 @@ export function layoutGraph(
     // bottom from its position. Skip the branch lanes we already recorded.
     const branchTargets = new Set(
       bottomEdges
-        .filter((e): e is Extract<GraphEdge, { kind: "branch" }> => e.kind === "branch")
+        .filter(
+          (e): e is Extract<GraphEdge, { kind: "branch" }> =>
+            e.kind === "branch",
+        )
         .map((e) => e.toLane),
     );
     for (let i = 0; i < lanes.length; i++) {
@@ -196,11 +199,7 @@ export function layoutGraph(
       lanes.length = trimmed.length;
     }
 
-    const widestLane = Math.max(
-      lanesBefore.length,
-      lanes.length,
-      lane + 1,
-    );
+    const widestLane = Math.max(lanesBefore.length, lanes.length, lane + 1);
 
     rows.push({
       sha: commit.sha,

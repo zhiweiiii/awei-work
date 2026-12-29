@@ -18,7 +18,7 @@ mod stream;
 mod upstream;
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -86,7 +86,6 @@ pub fn start() -> Result<(), String> {
     config::token()?;
     let listener = TcpListener::bind((BIND_ADDR, PORT))
         .map_err(|e| format!("gateway: failed to bind {BIND_ADDR}:{PORT}: {e}"))?;
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     BOUND_PORT.store(PORT, Ordering::Release);
     RUNNING.store(true, Ordering::Release);
     log::info!("claude gateway listening on http://{BIND_ADDR}:{PORT}");
@@ -95,13 +94,12 @@ pub fn start() -> Result<(), String> {
     let thread = thread::Builder::new()
         .name("terax-gateway-accept".into())
         .spawn(move || {
-            while !thread_shutdown.load(Ordering::Acquire) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        if let Err(error) = stream.set_nonblocking(false) {
-                            log::warn!("gateway failed to switch socket to blocking mode: {error}");
-                            continue;
-                        }
+            for stream in listener.incoming() {
+                if thread_shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                match stream {
+                    Ok(stream) => {
                         if !try_acquire_connection() {
                             continue;
                         }
@@ -116,9 +114,6 @@ pub fn start() -> Result<(), String> {
                         {
                             log::warn!("gateway connection spawn failed: {error}");
                         }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(20))
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(e) => {
@@ -145,7 +140,11 @@ pub fn stop() {
     };
     if let Some(handle) = owner.take() {
         handle.shutdown.store(true, Ordering::Release);
-        let _ = handle.thread.join();
+        // The accept loop blocks until a connection arrives, so make one.
+        let address = SocketAddr::from(([127, 0, 0, 1], PORT));
+        if TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok() {
+            let _ = handle.thread.join();
+        }
     }
     RUNNING.store(false, Ordering::Release);
     BOUND_PORT.store(0, Ordering::Release);

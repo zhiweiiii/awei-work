@@ -1,3 +1,4 @@
+import { normalizePath } from "@/lib/pathIdentity";
 import { native, type GitStatusSnapshot, type GitRepoHead } from "@/lib/native";
 import { pathIdentity } from "@/lib/pathIdentity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +12,6 @@ import {
   buildGitStatusMap,
   containingRepoRoot,
   lookupGitStatus,
-  normalizePath,
   type GitStatusCode,
 } from "./gitStatusUtils";
 

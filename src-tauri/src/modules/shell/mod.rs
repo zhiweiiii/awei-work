@@ -1,12 +1,9 @@
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::{mpsc, Arc};
-use std::thread;
+use std::process::Command;
 use std::time::Duration;
 
 use serde::Serialize;
-use shared_child::SharedChild;
 
+use crate::modules::proc::run::run;
 use crate::modules::workspace::{authorize_spawn_cwd, WorkspaceEnv, WorkspaceRegistry};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -70,69 +67,16 @@ fn run_blocking(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    crate::modules::proc::hide_console(&mut cmd);
-
-    let child = Arc::new(SharedChild::spawn(&mut cmd).map_err(|e| {
-        log::warn!("shell_run_command spawn failed: {e}");
+    let output = run(&mut cmd, None, dur, MAX_OUTPUT_BYTES).map_err(|e| {
+        log::warn!("shell_run_command failed: {e}");
         e.to_string()
-    })?);
-    let process_job =
-        crate::modules::proc::job::ProcessJob::create_for(child.id()).map_err(|e| {
-            let _ = child.kill();
-            let _ = child.wait();
-            e.to_string()
-        })?;
-    let mut stdout_pipe = child.take_stdout().ok_or_else(|| {
-        let _ = child.kill();
-        "no stdout pipe".to_string()
     })?;
-    let mut stderr_pipe = child.take_stderr().ok_or_else(|| {
-        let _ = child.kill();
-        "no stderr pipe".to_string()
-    })?;
-
-    let stdout_handle = thread::spawn(move || drain(&mut stdout_pipe));
-    let stderr_handle = thread::spawn(move || drain(&mut stderr_pipe));
-
-    let (tx, rx) = mpsc::channel();
-    let waiter = Arc::clone(&child);
-    thread::spawn(move || {
-        let _ = tx.send(waiter.wait());
-    });
-
-    let waited = rx.recv_timeout(dur);
-    drop(process_job);
-    let (exit_code, timed_out) = match waited {
-        Ok(Ok(status)) => (status.code(), false),
-        Ok(Err(e)) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e.to_string());
-        }
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            (None, true)
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("shell wait thread disconnected".into());
-        }
-    };
-
-    let (stdout_bytes, stdout_truncated) = stdout_handle.join().unwrap_or((Vec::new(), false));
-    let (stderr_bytes, stderr_truncated) = stderr_handle.join().unwrap_or((Vec::new(), false));
-
     Ok(CommandOutput {
-        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
-        exit_code,
-        timed_out,
-        truncated: stdout_truncated || stderr_truncated,
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        exit_code: output.exit_code,
+        timed_out: output.timed_out,
+        truncated: output.stdout_truncated || output.stderr_truncated,
     })
 }
 
@@ -160,28 +104,4 @@ pub(crate) fn build_oneshot_command(
         }
         Ok(cmd)
     }
-}
-
-fn drain<R: Read>(reader: &mut R) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    let mut truncated = false;
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                if out.len() >= MAX_OUTPUT_BYTES {
-                    truncated = true;
-                    continue;
-                }
-                let take = (MAX_OUTPUT_BYTES - out.len()).min(n);
-                out.extend_from_slice(&buf[..take]);
-                if take < n {
-                    truncated = true;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    (out, truncated)
 }

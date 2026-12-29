@@ -1,3 +1,4 @@
+import { joinPath } from "@/lib/pathIdentity";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,11 +25,6 @@ type Props = {
   rootPath: string | null;
   onCreated: (path: string) => void;
 };
-
-function joinPath(parent: string, name: string): string {
-  if (parent.endsWith("/")) return `${parent}${name}`;
-  return `${parent}/${name}`;
-}
 
 export function NewEditorDialog({
   open,

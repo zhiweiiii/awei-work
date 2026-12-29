@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/errorMessage";
 import { type GitRepoInfo, type GitStatusSnapshot, native } from "@/lib/native";
 import { invalidateRepoDiffs } from "@/modules/editor/lib/diffCache";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@/modules/workspace";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cancellable } from "./cancellable";
 import { recallStatus, rememberStatus, repoFromStatus } from "./statusCache";
 
 const AUTO_FETCH_THROTTLE_MS = 5 * 60_000;
@@ -16,19 +18,9 @@ const FOCUS_REFRESH_MIN_INTERVAL_MS = 1500;
 // is still inside the loaded repo (cd-within-repo produces identical status).
 const SC_STATUS_TTL_MS = 2000;
 
-export type SourceControlRefreshMode = "auto" | "always" | "never";
+type SourceControlRefreshMode = "auto" | "always" | "never";
 export type SourceControlRemoteAction = "fetch" | "pull" | "push";
-/**
- * "sync" is fetch followed by a fast-forward pull when the fetch revealed new
- * upstream commits. Plain "pull" can only run once something already told git
- * it was behind, which made pulling a two-click affair.
- */
-export type SourceControlRemoteActionMode =
-  | "contextual"
-  | "sync"
-  | SourceControlRemoteAction;
-
-export type SourceControlRemoteActionResult = {
+type SourceControlRemoteActionResult = {
   ok: boolean;
   action: SourceControlRemoteAction | null;
   error?: string;
@@ -46,7 +38,7 @@ export type SourceControlSummary = {
   hasRepo: boolean;
   isLoading: boolean;
   localError: string | null;
-  busyAction: SourceControlRemoteAction | null;
+  busyAction: SourceControlRemoteAction | "commit" | null;
   lastRemoteError: string | null;
   applyStatus: (
     updater: (status: GitStatusSnapshot) => GitStatusSnapshot,
@@ -55,9 +47,12 @@ export type SourceControlSummary = {
     remote?: SourceControlRefreshMode;
     force?: boolean;
   }) => Promise<void>;
-  runRemoteAction: (
-    mode?: SourceControlRemoteActionMode,
-  ) => Promise<SourceControlRemoteActionResult>;
+  /**
+   * Fetch, then fast-forward when the fetch revealed new upstream commits.
+   * Plain pull can only run once something already told git it was behind,
+   * which made pulling a two-click affair.
+   */
+  sync: (signal?: AbortSignal) => Promise<SourceControlRemoteActionResult>;
 };
 
 type SourceControlSummaryState = {
@@ -108,7 +103,7 @@ function normalizedContextPath(path: string): string {
   return normalized.replace(/\/+$/, "");
 }
 
-export function repositoryContainsContext(
+function repositoryContainsContext(
   repoRoot: string | null,
   contextPath: string | null,
 ): boolean {
@@ -126,9 +121,7 @@ export function repositoryContainsContext(
   return context === root || context.startsWith(prefix);
 }
 
-export function beginSourceControlRefresh<
-  T extends RefreshableSourceControlState,
->(
+function beginSourceControlRefresh<T extends RefreshableSourceControlState>(
   current: T,
   contextPath: string,
   reuseCurrentRepository: boolean,
@@ -146,14 +139,8 @@ export function beginSourceControlRefresh<
   };
 }
 
-function normalizeError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return "未知的版本管理错误";
-}
+const normalizeError = (error: unknown) =>
+  errorMessage(error, "未知的版本管理错误");
 
 /** True when a fast-forward pull would actually move the branch. */
 export function canFastForward(
@@ -161,16 +148,6 @@ export function canFastForward(
 ): boolean {
   if (!status?.upstream) return false;
   return status.behind > 0 && status.ahead === 0;
-}
-
-function getContextualAction(
-  status: GitStatusSnapshot | null,
-): SourceControlRemoteAction | null {
-  if (!status?.upstream) return null;
-  if (status.ahead > 0 && status.behind > 0) return null;
-  if (status.behind > 0) return "pull";
-  if (status.ahead > 0) return "push";
-  return "fetch";
 }
 
 function touchAutoFetch(map: Map<string, number>, key: string): void {
@@ -486,10 +463,8 @@ export function useSourceControl(
     [contextKey, doRefresh],
   );
 
-  const runRemoteAction = useCallback(
-    async (
-      mode: SourceControlRemoteActionMode = "contextual",
-    ): Promise<SourceControlRemoteActionResult> => {
+  const sync = useCallback(
+    async (signal?: AbortSignal): Promise<SourceControlRemoteActionResult> => {
       if (
         !mountedRef.current ||
         !enabledRef.current ||
@@ -518,17 +493,8 @@ export function useSourceControl(
         return { ok: false, action: null, blocked: "missing-upstream" };
       }
 
-      const action = mode === "contextual" ? getContextualAction(status) : mode;
-      if (!action) {
-        return { ok: false, action: null, blocked: "diverged" };
-      }
-
       remoteBusyRef.current = true;
-      // Sync drives the fetch button, so report it as one for the spinner.
-      setState((current) => ({
-        ...current,
-        busyAction: action === "sync" ? "fetch" : action,
-      }));
+      setState((current) => ({ ...current, busyAction: "fetch" }));
       const actionContextKey = contextKey;
       const isCurrentContext = () =>
         mountedRef.current &&
@@ -542,39 +508,27 @@ export function useSourceControl(
           );
       };
 
-      let performed: SourceControlRemoteAction =
-        action === "sync" ? "fetch" : action;
+      let performed: SourceControlRemoteAction = "fetch";
       try {
-        if (action === "fetch") {
-          await native.gitFetch(repo.repoRoot);
+        await cancellable(signal, repo.repoRoot, "fetch", () =>
+          native.gitFetch(repo.repoRoot),
+        );
+        ensureCurrent();
+        touchAutoFetch(autoFetchByRepoRef.current, repo.repoRoot);
+        // Re-read after fetching: the pre-fetch snapshot cannot know whether
+        // upstream moved, which is the whole reason pull was gated before.
+        const fresh = await native.gitStatus(repo.repoRoot);
+        ensureCurrent();
+        if (canFastForward(fresh)) {
+          await cancellable(signal, repo.repoRoot, "fetch", () =>
+            native.gitPullFfOnly(repo.repoRoot),
+          );
           ensureCurrent();
-          touchAutoFetch(autoFetchByRepoRef.current, repo.repoRoot);
-        } else if (action === "pull") {
-          await native.gitFetch(repo.repoRoot);
-          ensureCurrent();
-          touchAutoFetch(autoFetchByRepoRef.current, repo.repoRoot);
-          await native.gitPullFfOnly(repo.repoRoot);
-          ensureCurrent();
-        } else if (action === "sync") {
-          await native.gitFetch(repo.repoRoot);
-          ensureCurrent();
-          touchAutoFetch(autoFetchByRepoRef.current, repo.repoRoot);
-          // Re-read after fetching: the pre-fetch snapshot cannot know whether
-          // upstream moved, which is the whole reason pull was gated before.
-          const fresh = await native.gitStatus(repo.repoRoot);
-          ensureCurrent();
-          if (canFastForward(fresh)) {
-            await native.gitPullFfOnly(repo.repoRoot);
-            ensureCurrent();
-            performed = "pull";
-          } else if (fresh.ahead > 0 && fresh.behind > 0) {
-            // Leave the merge decision to the user, same as the pull button.
-            if (isCurrentContext()) await refresh({ remote: "never" });
-            return { ok: false, action: "pull", blocked: "diverged" };
-          }
-        } else {
-          await native.gitPush(repo.repoRoot);
-          ensureCurrent();
+          performed = "pull";
+        } else if (fresh.ahead > 0 && fresh.behind > 0) {
+          // Leave the merge decision to the user, same as the pull button.
+          if (isCurrentContext()) await refresh({ remote: "never" });
+          return { ok: false, action: "pull", blocked: "diverged" };
         }
         if (isCurrentContext()) {
           setState((current) => ({ ...current, lastRemoteError: null }));
@@ -584,7 +538,10 @@ export function useSourceControl(
       } catch (error) {
         const message = normalizeError(error);
         if (isCurrentContext()) {
-          setState((current) => ({ ...current, lastRemoteError: message }));
+          setState((current) => ({
+            ...current,
+            lastRemoteError: signal?.aborted ? null : message,
+          }));
           await refresh({ remote: "never" }).catch(() => {});
         }
         return { ok: false, action: performed, error: message };
@@ -749,13 +706,13 @@ export function useSourceControl(
       lastRemoteError: visible.lastRemoteError,
       applyStatus,
       refresh,
-      runRemoteAction,
+      sync,
     };
   }, [
     state,
     applyStatus,
     refresh,
-    runRemoteAction,
+    sync,
     _enabled,
     workspaceKey,
     repoRoot,

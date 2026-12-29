@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/formatBytes";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,16 +20,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 import { errorToast } from "@/lib/errorToast";
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function describeBlocker({ dirtyEditors, busyTerminal }: AppCloseBlocker) {
+function describeBlocker({
+  dirtyEditors,
+  busyTerminal,
+  backgroundTask,
+}: AppCloseBlocker) {
   const reasons = [
     dirtyEditors > 0 && `${dirtyEditors} 个文件还没保存，未保存的改动会丢失`,
     busyTerminal && "有终端任务正在运行，更新会中断它",
+    backgroundTask && "有后台任务还没完成，更新会中断它",
   ].filter(Boolean);
   return `${reasons.join("；")}。`;
 }

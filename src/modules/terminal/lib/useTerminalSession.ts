@@ -490,7 +490,7 @@ export function clearFocusedTerminal(): boolean {
   return false;
 }
 
-export function leafIdForPty(ptyId: number): number | null {
+function leafIdForPty(ptyId: number): number | null {
   for (const [leafId, s] of sessions) {
     if (s.pty?.id === ptyId) return leafId;
   }
@@ -1612,7 +1612,7 @@ function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, "");
 }
 
-export function terminalDebugStats() {
+function terminalDebugStats() {
   const liveSessions = [...sessions.entries()].map(([leafId, s]) => ({
     leafId,
     pty: !!s.pty,

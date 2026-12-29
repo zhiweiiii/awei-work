@@ -571,4 +571,4 @@ for (const [name, icon] of Object.entries(folderIcons)) {
   }
 }
 
-export { folderIcons, folderNames };
+export { folderNames };

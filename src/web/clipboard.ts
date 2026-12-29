@@ -20,7 +20,7 @@ export function copyButton(readText: () => string): HTMLButtonElement {
   return button;
 }
 
-export async function copyText(text: string): Promise<void> {
+async function copyText(text: string): Promise<void> {
   try {
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(text);

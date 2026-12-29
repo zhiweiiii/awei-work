@@ -24,6 +24,10 @@ export function WebStatusBadge() {
     let timer: number | undefined;
 
     const poll = async () => {
+      if (document.hidden) {
+        timer = window.setTimeout(poll, POLL_MS);
+        return;
+      }
       try {
         const s = await native.webStatus();
         if (!disposed) {

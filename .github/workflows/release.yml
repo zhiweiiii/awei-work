@@ -38,6 +38,11 @@ jobs:
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
           "tag=$tag" | Out-File $env:GITHUB_OUTPUT -Append
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $section = "(?ms)^## $([regex]::Escape($version))[ \t]*\r?\n(.*?)(?=^## |\z)"
+          $notes = [regex]::Match((Get-Content -Raw docs/issues.md), $section).Groups[1].Value.Trim()
+          if ($tag -and -not $notes) { throw "docs/issues.md has no notes for $version" }
+          "notes<<RELEASE_NOTES_END`n$notes`nRELEASE_NOTES_END" | Out-File $env:GITHUB_OUTPUT -Append
       - uses: tauri-apps/tauri-action@v1
         id: build
         env:
@@ -46,8 +51,7 @@ jobs:
           tauriScript: pnpm tauri
           tagName: ${{ steps.channel.outputs.tag }}
           releaseName: ${{ steps.channel.outputs.tag != '' && 'awei-work __VERSION__' || '' }}
-          releaseBody: "Download the Windows NSIS installer from the assets."
-          generateReleaseNotes: true
+          releaseBody: ${{ steps.channel.outputs.notes }}
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: false

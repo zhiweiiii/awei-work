@@ -38,19 +38,19 @@ export function useEditorFileSync({
       : tab.kind === "markdown"
         ? markdownRefs.current.get(tab.id)
         : undefined;
+  const inWorkspace = (tab: Tab, workspace?: WorkspaceEnv) => {
+    if (!workspace) return true;
+    const space = spaces.find((item) => item.id === tab.spaceId);
+    return (
+      !!space && workspaceScopeKey(space.env) === workspaceScopeKey(workspace)
+    );
+  };
   useAppEvent("fs:written", (payload) => {
     const normalizedPath = pathIdentity(payload.path);
     const currentTabs = tabsRef.current;
     for (const t of currentTabs) {
       if (t.kind !== "editor" && t.kind !== "markdown") continue;
-      if (payload.workspace) {
-        const space = spaces.find((item) => item.id === t.spaceId);
-        if (
-          !space ||
-          workspaceScopeKey(space.env) !== workspaceScopeKey(payload.workspace)
-        )
-          continue;
-      }
+      if (!inWorkspace(t, payload.workspace)) continue;
       if (payload.source === "editor" && t.kind === "editor") continue;
       if (pathIdentity(t.path) === normalizedPath) {
         handle(t)?.reload();
@@ -94,14 +94,7 @@ export function useEditorFileSync({
     const changed = new Set(payload.paths.map(pathIdentity));
     for (const t of tabsRef.current) {
       if (t.kind !== "editor" && t.kind !== "markdown") continue;
-      if (payload.workspace) {
-        const space = spaces.find((item) => item.id === t.spaceId);
-        if (
-          !space ||
-          workspaceScopeKey(space.env) !== workspaceScopeKey(payload.workspace)
-        )
-          continue;
-      }
+      if (!inWorkspace(t, payload.workspace)) continue;
       if (payload.rescan) {
         handle(t)?.revalidate();
         continue;

@@ -352,7 +352,6 @@ struct Server {
     child: Child,
     /// Kills the process tree, npm shims included, when the app exits.
     _job: Option<ProcessJob>,
-    port: u16,
     /// The URL the server printed, which carries its process token. Opening the
     /// bare origin lands on a page that cannot authenticate.
     url: String,
@@ -486,17 +485,9 @@ fn launch_blocking() -> Result<DshLaunch, String> {
         });
     }
 
-    let port = url
-        .split("//")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next())
-        .and_then(|authority| authority.rsplit(':').next())
-        .and_then(|p| p.parse::<u16>().ok())
-        .unwrap_or(DEFAULT_PORT);
     *guard = Some(Server {
         child,
         _job: job,
-        port,
         url: url.clone(),
     });
     Ok(DshLaunch { url, ready: true })
@@ -527,55 +518,4 @@ fn dsh_command() -> Result<(Command, String), String> {
         return Ok((command, "npx @deepseek-ai/dsh".to_string()));
     }
     Err("没有找到 dsh。先安装：npm i -g @deepseek-ai/dsh".to_string())
-}
-
-/// Stop the server if this app started it.
-// Off the main thread: a launch in progress holds the lock for its whole wait.
-#[tauri::command(async)]
-pub fn dsh_stop() -> Result<(), String> {
-    let mut guard = server().lock().map_err(|_| "dsh 状态不可用")?;
-    if let Some(mut current) = guard.take() {
-        // Dropping the job kills the tree; the explicit kill covers a build
-        // without the job object.
-        let _ = current.child.kill();
-        let _ = current.child.wait();
-    }
-    Ok(())
-}
-
-/// Whether the server this app owns is up, for a status badge.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DshStatus {
-    running: bool,
-    port: Option<u16>,
-}
-
-#[tauri::command(async)]
-pub fn dsh_status() -> DshStatus {
-    let Ok(mut guard) = server().lock() else {
-        return DshStatus {
-            running: false,
-            port: None,
-        };
-    };
-    match guard.as_mut() {
-        Some(current) => match current.child.try_wait() {
-            Ok(None) => DshStatus {
-                running: true,
-                port: Some(current.port),
-            },
-            _ => {
-                *guard = None;
-                DshStatus {
-                    running: false,
-                    port: None,
-                }
-            }
-        },
-        None => DshStatus {
-            running: false,
-            port: None,
-        },
-    }
 }

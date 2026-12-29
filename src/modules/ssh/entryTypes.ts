@@ -1,4 +1,4 @@
-export type EntryBase = { id: string; groupId: string; name: string };
+type EntryBase = { id: string; groupId: string; name: string };
 export type SshProfile = EntryBase & {
   kind?: "ssh";
   host: string;
@@ -9,7 +9,7 @@ export type SshProfile = EntryBase & {
   certificatePath?: string;
   remember: boolean;
 };
-export type WebStep = {
+type WebStep = {
   id: string;
   action: "fill" | "click" | "wait" | "select" | "press" | "captcha";
   target: string;
@@ -17,14 +17,14 @@ export type WebStep = {
   value: string;
   when?: string;
 };
-export type WebProfile = EntryBase & {
+type WebProfile = EntryBase & {
   kind: "web";
   url: string;
   username: string;
   remember: boolean;
   steps: WebStep[];
 };
-export type ProgramProfile = EntryBase & {
+type ProgramProfile = EntryBase & {
   kind: "program";
   program: string;
   args: string[];
@@ -46,7 +46,7 @@ export function isSshProfile(
   return profile.kind === undefined || profile.kind === "ssh";
 }
 
-export function validWebUrl(raw: string): boolean {
+function validWebUrl(raw: string): boolean {
   if (raw.length > 8192 || /[\u0000-\u0020\u007f]/.test(raw)) return false;
   try {
     const url = new URL(raw);

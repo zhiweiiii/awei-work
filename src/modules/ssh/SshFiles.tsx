@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/formatBytes";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { errorToast } from "@/lib/errorToast";
@@ -9,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  formatBytes,
   joinPath,
   listDirectory,
   parentDirectory,

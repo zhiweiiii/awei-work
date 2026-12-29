@@ -1,3 +1,4 @@
+import { joinPath } from "@/lib/pathIdentity";
 import { pathIdentity } from "@/lib/pathIdentity";
 import { useAppEvent } from "@/modules/events";
 import { usePreferencesStore } from "@/modules/settings/preferences";
@@ -33,15 +34,6 @@ export type PendingCreate = {
   parentPath: string;
   kind: "file" | "dir";
 };
-
-export function joinPath(parent: string, name: string): string {
-  if (parent.endsWith("/")) return `${parent}${name}`;
-  return `${parent}/${name}`;
-}
-
-export function dirname(path: string): string {
-  return parentDir(path);
-}
 
 function validEntryName(name: string): boolean {
   return name !== "." && name !== ".." && !/[\\/<>:"|?*\x00-\x1f]/.test(name);
@@ -213,7 +205,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         );
         const removedRoots: string[] = [];
         for (const key of Object.keys(nodesRef.current)) {
-          if (dirname(key) === path && !liveDirs.has(key))
+          if (parentDir(key) === path && !liveDirs.has(key))
             removedRoots.push(key);
         }
         const dead = new Set<string>();
@@ -313,7 +305,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         .map((path) => [pathIdentity(path), path]),
     );
     for (const p of payload.paths) {
-      const parent = dirname(p);
+      const parent = parentDir(p);
       const parentPath = loaded.get(pathIdentity(parent));
       const directPath = loaded.get(pathIdentity(p));
       if (parentPath) dirs.add(parentPath);
@@ -477,7 +469,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
     async (newName: string) => {
       if (!renaming || !mutationScopeCurrent()) return false;
       const trimmed = newName.trim();
-      const parent = dirname(renaming);
+      const parent = parentDir(renaming);
       const oldName = renaming.split(/[\\/]/).pop();
       if (!trimmed || trimmed === oldName) {
         setRenaming(null);
@@ -518,7 +510,7 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         await invoke("fs_delete", { path, workspace: env });
         options?.onPathDeleted?.(path, env);
         if (!mountedRef.current || scopeRef.current.epoch !== epoch) return;
-        await fetchChildren(dirname(path));
+        await fetchChildren(parentDir(path));
       } catch (e) {
         toast.error(`删除失败：${String(e)}`);
       }
@@ -549,7 +541,10 @@ export function useFileTree(rootPath: string | null, options?: Options) {
         });
         options?.onPathRenamed?.(from, to, env);
         if (!mountedRef.current || scopeRef.current.epoch !== epoch) return;
-        await Promise.all([fetchChildren(dirname(from)), fetchChildren(toDir)]);
+        await Promise.all([
+          fetchChildren(parentDir(from)),
+          fetchChildren(toDir),
+        ]);
       } catch (e) {
         toast.error(`移动失败：${String(e)}`);
       }

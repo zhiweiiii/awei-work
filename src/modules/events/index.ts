@@ -17,17 +17,17 @@ import { useEffect, useRef } from "react";
  *    side panels follow switches, carrying the new owner's cwd.
  */
 
-export type FsChangedEvent = {
+type FsChangedEvent = {
   paths: string[];
   rescan?: boolean;
   workspace?: WorkspaceEnv;
 };
-export type FsWrittenEvent = {
+type FsWrittenEvent = {
   path: string;
   source?: string;
   workspace?: WorkspaceEnv;
 };
-export type ContextChangedEvent = {
+type ContextChangedEvent = {
   cwd: string | null;
   terminalId: number | null;
 };

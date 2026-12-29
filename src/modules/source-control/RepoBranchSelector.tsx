@@ -34,6 +34,7 @@ import {
 } from "react";
 import { errorToast } from "@/lib/errorToast";
 import { toast } from "sonner";
+import { isGitStage } from "./backgroundGit";
 import { BranchActionsMenu } from "./BranchActionsMenu";
 import { BranchConfirmDialog } from "./BranchConfirmDialog";
 import {
@@ -121,6 +122,12 @@ function currentBranchOf(branches: GitBranchEntry[]): string | null {
 }
 
 /** Branch menu for the active repo, with the repo list on top when there are several. */
+/** Moving HEAD under a running commit would land it on the wrong branch. */
+function assertNotCommitting(repoRoot: string) {
+  if (isGitStage("committing", [repoRoot]))
+    throw new Error("后台正在提交，请等它完成");
+}
+
 export function RepoBranchSelector(props: Props) {
   const workspace = LOCAL_WORKSPACE;
   const key = JSON.stringify([
@@ -229,6 +236,7 @@ function ScopedRepoBranchSelector({
     ) => {
       return run(
         (workspace) => {
+          assertNotCommitting(repoRoot);
           setCheckingOut(`${repoRoot}:${branchName}`);
           setBusyOp("checkout");
           return native.gitCheckoutBranch(
@@ -302,6 +310,7 @@ function ScopedRepoBranchSelector({
         async (workspace) => {
           setCheckingOut(null);
           setBusyOp("pull");
+          assertNotCommitting(repoRoot);
           await checkConfirmation(repoRoot, expected, workspace);
           if (!isCurrent()) throw new Error("Workspace changed");
           await native.gitPullFfOnly(repoRoot, workspace);
@@ -326,6 +335,7 @@ function ScopedRepoBranchSelector({
         async (workspace) => {
           setCheckingOut(null);
           setBusyOp("merge");
+          assertNotCommitting(repoRoot);
           await checkConfirmation(repoRoot, expected, workspace);
           if (!isCurrent()) throw new Error("Workspace changed");
           const result = await native.gitMerge(
@@ -364,6 +374,7 @@ function ScopedRepoBranchSelector({
         async (workspace) => {
           setCheckingOut(null);
           setBusyOp("rebase");
+          assertNotCommitting(repoRoot);
           await checkConfirmation(repoRoot, expected, workspace);
           if (!isCurrent()) throw new Error("Workspace changed");
           const result = await native.gitRebase(repoRoot, target, workspace);

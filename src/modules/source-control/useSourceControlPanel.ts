@@ -1,6 +1,6 @@
+import { errorMessage } from "@/lib/errorMessage";
 import {
   type GitChangedFile,
-  type GitCommitResult,
   type GitDiscardEntry,
   type GitRepoHead,
   type GitRepoInfo,
@@ -21,7 +21,7 @@ import {
   workspaceScopeKey,
 } from "@/modules/workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PushPlan } from "./useMultiRepoSourceControl";
+import { commitInBackground, type GitTarget } from "./backgroundGit";
 import { type RepoStatusEntry, repoDisplayName } from "./useRepoStatuses";
 import type { SourceControlSummary } from "./useSourceControl";
 
@@ -29,22 +29,15 @@ type PanelState = "closed" | "loading" | "no-repo" | "ready" | "error";
 type DiffMode = "+" | "-";
 type SelectionTransition = "none" | "moved-group" | "reset";
 
-/** Lets the commit flow hand the final push over to the preview dialog. */
-export type PushPreviewBridge = {
-  buildPushPlan?: () => Promise<PushPlan>;
-  /** Open (or close) the push preview with the given plan. */
-  onPreviewPush: (plan: PushPlan | null) => void;
-};
-
 const RECONCILE_DEBOUNCE_MS = 180;
 
-export type DiffSelection = {
+type DiffSelection = {
   repoRoot: string;
   path: string;
   mode: DiffMode;
 };
 
-export type SourceControlEntry = {
+type SourceControlEntry = {
   key: string;
   path: string;
   mode: DiffMode;
@@ -74,19 +67,19 @@ export type SourceControlFileEntry = {
 };
 
 /** One repo's slice of the change list, rendered under a group header. */
-export type RepoFileGroup = {
+type RepoFileGroup = {
   repoRoot: string;
   name: string;
   files: SourceControlFileEntry[];
 };
 
-export type PendingDiscard = {
+type PendingDiscard = {
   scope: "single" | "all";
   count: number;
   label: string;
 };
 
-export type SourceControlPanelAction = (
+type SourceControlPanelAction = (
   key: string,
   work: (workspace: WorkspaceEnv, ensureCurrent: () => void) => Promise<void>,
 ) => Promise<boolean>;
@@ -94,6 +87,8 @@ export type SourceControlPanelAction = (
 type SourceControlPanelState = {
   runAction: SourceControlPanelAction;
   isCurrent: () => boolean;
+  clearFeedback: () => void;
+  reportError: (error: unknown) => void;
   panelState: PanelState;
   repo: GitRepoInfo | null;
   status: GitStatusSnapshot | null;
@@ -112,7 +107,6 @@ type SourceControlPanelState = {
   headerCheckState: CheckState;
   allClean: boolean;
   canPush: boolean;
-  pushHint: string | null;
   selectionTransition: SelectionTransition;
   stagedEmptyText: string;
   unstagedEmptyText: string;
@@ -146,17 +140,10 @@ type SourceControlPanelState = {
   stageAllEntries: () => Promise<void>;
   unstageAllEntries: () => Promise<void>;
   commit: () => Promise<void>;
-  push: () => Promise<void>;
 };
 
-function normalizeError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return "未知的版本管理错误";
-}
+const normalizeError = (error: unknown) =>
+  errorMessage(error, "未知的版本管理错误");
 
 function normalizeStatusCode(status: string): string {
   const code = status.trim().toUpperCase();
@@ -404,7 +391,6 @@ export function useSourceControlPanel(
     | null,
   repos: GitRepoHead[] = [],
   repoStatuses: RepoStatusBundle = NOOP_REPO_STATUSES,
-  pushPreview?: PushPreviewBridge,
 ): SourceControlPanelState {
   const workspace = LOCAL_WORKSPACE;
   const contextKey = JSON.stringify([
@@ -600,19 +586,6 @@ export function useSourceControlPanel(
   // into the "nothing to commit" hint while other repos had changes waiting.
   const allClean = fileEntries.length === 0;
   const canPush = !!status?.upstream && status.behind === 0;
-  const pushHint = useMemo(() => {
-    if (!status) return null;
-    if (!status.upstream) {
-      return "请先在终端为此分支设置上游，再推送。";
-    }
-    if (status.behind > 0) {
-      return "请先拉取远程改动再推送。";
-    }
-    if (status.ahead === 0) {
-      return `没有要推送到 ${status.upstream} 的提交。`;
-    }
-    return `推送到 ${status.upstream}。`;
-  }, [status]);
   const stagedEmptyText = "没有勾选的改动";
   const unstagedEmptyText = "没有未勾选的改动";
 
@@ -1114,213 +1087,66 @@ export function useSourceControlPanel(
     [repo, summary.busyAction, context, isCurrent],
   );
 
-  const executeCommit = useCallback(
+  const runCommit = useCallback(
     async (andPush: boolean, skipChecks: boolean) => {
-      if (summary.busyAction) return;
-      // Busy state goes up BEFORE the async pre-commit checks so the Commit
-      // button flips to "Committing…" on the very click, not after the check
-      // IPC round-trip (which can take a while with hooks installed).
-      const busyKey = andPush ? "commit-and-push" : "commit";
-      setLocalActionBusy(busyKey);
-      setActionMessage(null);
-      setActionError(null);
-
-      const targets = multiRepo
+      if (actionBusyRef.current || summary.busyAction || !isCurrent()) return;
+      const targets: GitTarget[] = multiRepo
         ? repoGroups
             .filter((group) => group.files.some((file) => file.staged))
             .map((group) => ({ repoRoot: group.repoRoot, name: group.name }))
         : repo && stagedEntries.length > 0
           ? [{ repoRoot: repo.repoRoot, name: repoDisplayName(repo.repoRoot) }]
           : [];
-      if (!commitMessage.trim()) {
-        setActionError("请输入提交说明。");
-        setLocalActionBusy(null);
-        return;
-      }
-      if (targets.length === 0) {
-        setLocalActionBusy(null);
-        return;
-      }
-
-      if (!skipChecks) {
-        try {
-          const checks = await Promise.all(
-            targets.map((target) => native.gitPreCommitChecks(target.repoRoot)),
-          );
-          const warnings = [
-            ...new Set(
-              checks.flatMap((check, index) =>
-                multiRepo
-                  ? check.warnings.map(
-                      (warning) => `${targets[index].name}: ${warning}`,
-                    )
-                  : check.warnings,
-              ),
-            ),
-          ];
-          if (warnings.length > 0) {
+      if (targets.length === 0) return;
+      const message = commitMessage.trim();
+      setActionMessage(null);
+      setActionError(message ? null : "请输入提交说明。");
+      if (!message) return;
+      try {
+        const result = await commitInBackground({
+          targets,
+          message,
+          push: andPush,
+          skipChecks,
+          onWarnings: (warnings) => {
+            if (!isCurrent()) return false;
             warningScopeRef.current = context;
             warningSignatureRef.current = commitSignature;
-            // The confirmation dialog re-invokes runCommit with skipChecks;
-            // until then nothing is running, so release the busy state.
-            setLocalActionBusy(null);
             setPendingCommitAndPush(andPush);
             setPreCommitWarnings(warnings);
-            return;
-          }
-        } catch (error) {
-          throw new Error(
-            `Could not complete pre-commit checks: ${normalizeError(error)}`,
-          );
-        }
-      }
-
-      // Native pull preserves the local index and stops on restore conflicts.
-      // Only commit after every repository has completed that round trip.
-      if (andPush) {
-        const pullFailed: string[] = [];
-        for (const target of targets) {
-          try {
-            const before = await native.gitStatus(target.repoRoot);
-            // No upstream means nothing to pull from; the push step reports it.
-            if (!before.upstream) continue;
-            await native.gitFetch(target.repoRoot);
-            const fresh = await native.gitStatus(target.repoRoot);
-            if (fresh.behind === 0) continue;
-            if (fresh.ahead > 0) {
-              pullFailed.push(
-                `${target.name}: 本地领先 ${fresh.ahead}、落后 ${fresh.behind}，已分叉，请先手动合并或变基`,
-              );
-              continue;
+            return true;
+          },
+          onCommitted: async (committed, lastSha) => {
+            clearCommittedDraft();
+            if (!isCurrent()) return;
+            if (!multiRepo) {
+              rewordShaRef.current = lastSha;
+              rewordScopeRef.current = context;
+              setRewordTarget(targets[0].repoRoot);
             }
-            await native.gitPullFfOnly(target.repoRoot);
-            invalidateRepoDiffs(target.repoRoot);
-          } catch (error) {
-            pullFailed.push(`${target.name}: ${normalizeError(error)}`);
-          }
-        }
-        if (pullFailed.length > 0) {
-          setActionError(`拉取失败，未提交。${pullFailed.join("; ")}`);
-          await summary.refresh({ remote: "never" });
-          if (multiRepo) await refreshOtherRepos();
-          setLocalActionBusy(null);
-          return;
-        }
-      }
-
-      setRewordTarget(null);
-      const done: string[] = [];
-      const failed: { name: string; error: string }[] = [];
-      try {
-        const effectiveMessage = commitMessage.trim();
-        // Sequential: a shared commit message still means N independent commits,
-        // and stopping mid-way has to leave a legible record of how far it got.
-        for (const target of targets) {
-          try {
-            const result: GitCommitResult = await native.gitCommit(
-              target.repoRoot,
-              effectiveMessage,
-            );
-            invalidateRepoDiffs(target.repoRoot);
-            if (!multiRepo) rewordShaRef.current = result.commitSha;
-            done.push(`${target.name} ${result.commitSha.slice(0, 7)}`);
-          } catch (error) {
-            failed.push({ name: target.name, error: normalizeError(error) });
-          }
-        }
-        let pushError: string | null = null;
-        let pushed = false;
-        if (andPush && failed.length === 0) {
-          // When a push-preview bridge exists, hand the final push to the
-          // preview dialog instead of pushing on the same click.
-          if (pushPreview?.buildPushPlan) {
-            try {
-              const plan = await pushPreview.buildPushPlan();
-              ensureCurrent();
-              if (plan.entries.length > 0) {
-                pushPreview.onPreviewPush(plan);
-              } else if (plan.skipped.length > 0) {
-                pushError = "已提交，但没有可推送的内容，请查看跳过的仓库。";
-              }
-            } catch (error) {
-              ensureCurrent();
-              pushError = `已提交，但准备推送失败：${normalizeError(error)}`;
-            }
-          }
-          if (!pushPreview?.buildPushPlan && !multiRepo) {
-            const pushResult = await summary.runRemoteAction("push");
-            ensureCurrent();
-            pushed = pushResult.ok;
-            if (!pushResult.ok)
-              pushError = pushResult.error ?? "已提交，但没有推送";
-          } else if (!pushPreview?.buildPushPlan) {
-            pushError = "已提交，但无法确认批量推送，请重新查看推送内容。";
-          }
-        }
-        if (failed.length === 0) {
-          clearCommittedDraft();
-          if (!multiRepo && targets.length === 1) {
-            rewordScopeRef.current = context;
-            setRewordTarget(targets[0].repoRoot);
-          }
-        }
-        if (done.length > 0) {
-          const base =
-            targets.length === 1
-              ? `已提交 ${done[0]}`
-              : `已提交 ${done.length}/${targets.length} 个仓库：${done.join("、")}`;
-          const message = base;
-          setActionMessage(
-            andPush && pushed
-              ? `${message}，已推送${
-                  summary.status?.upstream
-                    ? `到 ${summary.status.upstream}`
-                    : ""
-                }`
-              : message,
-          );
-        }
-        if (failed.length > 0) {
-          setActionError(failed.map((f) => `${f.name}: ${f.error}`).join("; "));
-        }
-        if (pushError) setActionError(pushError);
-        await summary.refresh({ remote: "never" });
-        if (multiRepo) await refreshOtherRepos();
-      } finally {
-        setLocalActionBusy(null);
+            setActionMessage(committed);
+            await summary.refresh({ remote: "never", force: true });
+            if (multiRepo) await refreshOtherRepos();
+          },
+        });
+        if (andPush && result && isCurrent()) setActionMessage(result);
+      } catch (error) {
+        if (isCurrent()) setActionError(normalizeError(error));
       }
     },
     [
       commitMessage,
       clearCommittedDraft,
       multiRepo,
-      pushPreview,
       refreshOtherRepos,
       repo,
       repoGroups,
       stagedEntries,
       summary,
-      native,
-      ensureCurrent,
       context,
       commitSignature,
+      isCurrent,
     ],
-  );
-
-  const runCommit = useCallback(
-    async (andPush: boolean, skipChecks: boolean) => {
-      if (actionBusyRef.current || summary.busyAction || !isCurrent()) return;
-      actionBusyRef.current = true;
-      try {
-        await executeCommit(andPush, skipChecks);
-      } catch (error) {
-        if (isCurrent()) setActionError(normalizeError(error));
-      } finally {
-        actionBusyRef.current = false;
-        if (isCurrent()) setLocalActionBusy(null);
-      }
-    },
-    [executeCommit, summary.busyAction, isCurrent],
   );
 
   const commit = useCallback(async () => {
@@ -1427,19 +1253,6 @@ export function useSourceControlPanel(
     context,
   ]);
 
-  const push = useCallback(async () => {
-    if (!repo) return;
-    setActionMessage(null);
-    await runAction("push", async (_workspace, ensureCurrent) => {
-      const result = await summary.runRemoteAction("push");
-      ensureCurrent();
-      if (!result.ok) throw new Error(result.error ?? "Push did not run");
-      setActionMessage(
-        status?.upstream ? `已推送到 ${status.upstream}` : "推送完成",
-      );
-    });
-  }, [repo, status?.upstream, summary, runAction]);
-
   const pendingDiscardView = useMemo<PendingDiscard | null>(() => {
     if (!pendingDiscard) return null;
     if (pendingDiscard.scope === "single") {
@@ -1456,9 +1269,20 @@ export function useSourceControlPanel(
     };
   }, [pendingDiscard]);
 
+  const clearFeedback = useCallback(() => {
+    setActionMessage(null);
+    setActionError(null);
+  }, []);
+  const reportError = useCallback(
+    (error: unknown) => setActionError(normalizeError(error)),
+    [],
+  );
+
   return {
     runAction,
     isCurrent,
+    clearFeedback,
+    reportError,
     panelState,
     repo,
     status,
@@ -1476,7 +1300,6 @@ export function useSourceControlPanel(
     headerCheckState,
     allClean,
     canPush,
-    pushHint,
     selectionTransition,
     stagedEmptyText,
     unstagedEmptyText,
@@ -1511,6 +1334,5 @@ export function useSourceControlPanel(
     stageAllEntries,
     unstageAllEntries,
     commit,
-    push,
   };
 }

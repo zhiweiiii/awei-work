@@ -455,6 +455,18 @@ pub(crate) fn session_id_for_file(path: &Path, agent: &str, cwd: &str) -> Option
         .then_some(header.id)
 }
 
+fn check_saved_session(cwd: &str, agent: &str, id: &str) -> Result<(), String> {
+    if !matches!(agent, "claude" | "codex" | "agy")
+        || !valid_id(id)
+        || cwd.is_empty()
+        || cwd.len() > 32768
+        || cwd.chars().any(char::is_control)
+    {
+        return Err("Invalid saved agent session".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn agent_resume_command(
     cwd: String,
@@ -463,14 +475,7 @@ pub async fn agent_resume_command(
     workspace: Option<crate::modules::workspace::WorkspaceEnv>,
 ) -> Result<String, String> {
     let _ = workspace;
-    if !matches!(agent.as_str(), "claude" | "codex" | "agy")
-        || !valid_id(&id)
-        || cwd.is_empty()
-        || cwd.len() > 32768
-        || cwd.chars().any(char::is_control)
-    {
-        return Err("Invalid saved agent session".into());
-    }
+    check_saved_session(&cwd, &agent, &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         resolve_session_file(&cwd, &agent, Some(&id), UNIX_EPOCH)
             .ok_or("Saved agent session is missing or belongs to another directory")?;
@@ -491,14 +496,7 @@ pub async fn agent_session_last_message_at(
     agent: String,
     id: String,
 ) -> Result<Option<i64>, String> {
-    if !matches!(agent.as_str(), "claude" | "codex" | "agy")
-        || !valid_id(&id)
-        || cwd.is_empty()
-        || cwd.len() > 32768
-        || cwd.chars().any(char::is_control)
-    {
-        return Err("Invalid saved agent session".into());
-    }
+    check_saved_session(&cwd, &agent, &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         if agent == "agy" {
             return crate::modules::agy::last_user_message_at(&cwd, &id);

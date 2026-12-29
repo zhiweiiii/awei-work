@@ -17,7 +17,7 @@ function isCamelStart(target: string, i: number): boolean {
   return c >= 65 && c <= 90 && !(p >= 65 && p <= 90);
 }
 
-export function fuzzyScore(query: string, target: string): number | null {
+function fuzzyScore(query: string, target: string): number | null {
   if (query.length === 0) return 0;
   if (query.length > target.length) return null;
 

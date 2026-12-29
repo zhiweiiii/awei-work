@@ -1,10 +1,13 @@
-import { pathBasename as basename } from "@/lib/pathIdentity";
+import { pathBasename as basename, urlTitle } from "@/lib/pathIdentity";
 import {
   isLeaf,
   type PaneNode,
   type SplitDir,
 } from "@/modules/terminal/lib/panes";
-import { type GatewayRoutes, isGatewayRoutes } from "@/modules/terminal/lib/gatewayRoutes";
+import {
+  type GatewayRoutes,
+  isGatewayRoutes,
+} from "@/modules/terminal/lib/gatewayRoutes";
 import type {
   EditorTab,
   MarkdownTab,
@@ -17,7 +20,7 @@ import {
   isAgentResume,
 } from "@/modules/spaces/lib/projectRestore";
 
-export type SerializedNode =
+type SerializedNode =
   | { kind: "leaf"; cwd?: string; active?: boolean }
   | { kind: "split"; dir: SplitDir; children: SerializedNode[] };
 
@@ -85,7 +88,8 @@ export function isSerializedTabs(value: unknown): value is SerializedTab[] {
             item.lastAgentMessageAt > 0)) &&
         (item.lastAgentSession === undefined ||
           isAgentResume(item.lastAgentSession)) &&
-        (item.gatewayRoutes === undefined || isGatewayRoutes(item.gatewayRoutes)) &&
+        (item.gatewayRoutes === undefined ||
+          isGatewayRoutes(item.gatewayRoutes)) &&
         (item.blocks === undefined || typeof item.blocks === "boolean") &&
         (item.customTitle === undefined || typeof item.customTitle === "string")
       );
@@ -105,14 +109,6 @@ export function isSerializedTabs(value: unknown): value is SerializedTab[] {
           item.ownerTab < value.length))
     );
   });
-}
-
-function titleFromUrl(url: string): string {
-  try {
-    return new URL(url).host || url;
-  } catch {
-    return url || "preview";
-  }
 }
 
 function serializeNode(node: PaneNode, activeLeafId: number): SerializedNode {
@@ -296,7 +292,7 @@ function hydrateTab(
         kind: "preview",
         spaceId,
         cold: true,
-        title: titleFromUrl(s.url),
+        title: urlTitle(s.url),
         url: s.url,
       } satisfies PreviewTab;
     case "markdown":

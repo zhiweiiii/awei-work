@@ -29,7 +29,7 @@ export type MapperQuery = {
 };
 const statementTags = new Set(["select", "insert", "update", "delete"]);
 
-export function mapperAttributes(
+function mapperAttributes(
   source: string,
 ): { namespace: string; attributes: Attribute[] } | null {
   const attributes: Attribute[] = [];
@@ -65,10 +65,7 @@ export function mapperAttributes(
   return namespace ? { namespace, attributes } : null;
 }
 
-export function mapperQueryAt(
-  source: string,
-  position: number,
-): MapperQuery | null {
+function mapperQueryAt(source: string, position: number): MapperQuery | null {
   const parsed = mapperAttributes(source);
   const attribute = parsed?.attributes.find(
     (attribute) => attribute.from <= position && position <= attribute.to,
@@ -102,7 +99,7 @@ export function mapperQueryAt(
   return null;
 }
 
-export function mapperXmlLocations(text: string, query: MapperQuery) {
+function mapperXmlLocations(text: string, query: MapperQuery) {
   const source = text.replace(/\r\n?/g, "\n");
   const parsed = mapperAttributes(source);
   if (!parsed || parsed.namespace !== query.namespace) return [];

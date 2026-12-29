@@ -5,7 +5,11 @@ import {
 } from "@/modules/spaces/lib/projectTabs";
 import { useSpaces } from "@/modules/spaces/lib/useSpaces";
 import { ptyIdForLeaf, useAgentActivityStore } from "@/modules/terminal";
-import { pathBasename as basename, pathIdentity } from "@/lib/pathIdentity";
+import {
+  pathBasename as basename,
+  urlTitle,
+  pathIdentity,
+} from "@/lib/pathIdentity";
 import { moveProjectTabs } from "./moveProject";
 import { parkProjectTabs } from "./parkProject";
 import {
@@ -166,7 +170,7 @@ export type OpenFileTabOptions = {
   ownerTabId?: number;
 };
 
-export function planMarkdownTabOpen(
+function planMarkdownTabOpen(
   tabs: Tab[],
   path: string,
   spaceId: string,
@@ -229,7 +233,7 @@ export function planMarkdownTabOpen(
   };
 }
 
-export function planFileTabOpen(
+function planFileTabOpen(
   tabs: Tab[],
   path: string,
   pin: boolean,
@@ -321,20 +325,11 @@ export function planFileTabOpen(
   return { tabs: next, tabId };
 }
 
-function titleFromUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return u.host || url;
-  } catch {
-    return url || "preview";
-  }
-}
-
 export const DEFAULT_SPACE_ID = "default";
 
 // Returns the tab at position `idx` within the given space, or undefined when
 // idx is out of range or no matching space tab exists.
-export function pickTabBySpaceIndex(
+function pickTabBySpaceIndex(
   tabs: Tab[],
   idx: number,
   spaceId: string,
@@ -369,7 +364,7 @@ export function nextActiveInSpace(
   return (sameSpace[idx - 1] ?? sameSpace[idx + 1]).id;
 }
 
-export function planGitDiffOpen(
+function planGitDiffOpen(
   tabs: Tab[],
   input: GitDiffOpenInput,
   spaceId: string,
@@ -439,7 +434,7 @@ export function planGitDiffOpen(
   return { tabs: next, targetId: id };
 }
 
-export function planCommitHistoryOpen(
+function planCommitHistoryOpen(
   tabs: Tab[],
   input: { repoRoot: string; branch?: string | null },
   spaceId: string,
@@ -509,7 +504,7 @@ function coldTerminalTab(
 // Plans the removal of a deleted space's tabs while keeping the invariant that
 // the now-active `fallbackSpaceId` always has at least one tab (a cold one is
 // spawned when it would be left empty). Returns null when nothing to remove.
-export function planSpaceRemoval(
+function planSpaceRemoval(
   tabs: Tab[],
   currentActiveId: number,
   spaceId: string,
@@ -918,7 +913,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
           ...(activeTerminalIdRef.current !== undefined && {
             ownerTabId: activeTerminalIdRef.current,
           }),
-          title: titleFromUrl(url),
+          title: urlTitle(url),
           url,
         },
       ]);
@@ -1159,7 +1154,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
               ...(patch.title !== undefined && { title: patch.title }),
               ...(patch.url !== undefined && {
                 url: patch.url,
-                title: patch.title ?? titleFromUrl(patch.url),
+                title: patch.title ?? urlTitle(patch.url),
               }),
             };
           }

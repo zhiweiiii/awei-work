@@ -39,7 +39,7 @@ export async function revealInFinder(path: string): Promise<void> {
     await revealItemInDir(systemPath(path));
   } catch (e) {
     console.error("revealItemInDir failed:", e);
-    const message = typeof e === "string" ? e : String(e);
+    const message = String(e);
     toast.error(`在资源管理器中显示失败：${message}`);
   }
 }
@@ -54,7 +54,7 @@ export async function openWithSystemApp(path: string): Promise<void> {
     await openPath(systemPath(path));
   } catch (e) {
     console.error("openPath failed:", e);
-    const message = typeof e === "string" ? e : String(e);
+    const message = String(e);
     toast.error(`用系统程序打开失败：${message}`);
   }
 }

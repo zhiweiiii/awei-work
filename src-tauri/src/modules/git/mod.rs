@@ -1,3 +1,4 @@
+mod cancel;
 pub mod commands;
 mod commit_message;
 pub mod errors;

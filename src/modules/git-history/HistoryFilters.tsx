@@ -36,7 +36,7 @@ import {
   UserIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback, useId, useState } from "react";
 
 export type HistoryFilterState = {
   filters: HistoryFilters;
@@ -225,6 +225,60 @@ function ToggleButton({
   );
 }
 
+const ITEM_CLASS =
+  "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5";
+
+function FilterTrigger({
+  title,
+  icon,
+  className,
+  children,
+}: {
+  title: string;
+  icon: typeof UserIcon;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuTrigger asChild>
+      <Button
+        size="xs"
+        variant="ghost"
+        title={title}
+        className={cn(
+          "h-6 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground",
+          className,
+        )}
+      >
+        <HugeiconsIcon
+          icon={icon}
+          size={11}
+          strokeWidth={1.9}
+          className="shrink-0"
+        />
+        <span className="truncate">{children}</span>
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          size={9}
+          strokeWidth={2}
+          className="shrink-0 opacity-60"
+        />
+      </Button>
+    </DropdownMenuTrigger>
+  );
+}
+
+function SelectedMark({ show }: { show: boolean }) {
+  return show ? (
+    <HugeiconsIcon
+      icon={Tick02Icon}
+      size={12}
+      strokeWidth={2.25}
+      className="shrink-0 text-primary"
+    />
+  ) : null;
+}
+
 function AuthorFilter({
   authors,
   value,
@@ -236,28 +290,9 @@ function AuthorFilter({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="xs"
-          variant="ghost"
-          title="按作者筛选"
-          className="h-6 max-w-32 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-        >
-          <HugeiconsIcon
-            icon={UserIcon}
-            size={11}
-            strokeWidth={1.9}
-            className="shrink-0"
-          />
-          <span className="truncate">{value ?? "全部作者"}</span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={9}
-            strokeWidth={2}
-            className="shrink-0 opacity-60"
-          />
-        </Button>
-      </DropdownMenuTrigger>
+      <FilterTrigger title="按作者筛选" icon={UserIcon} className="max-w-32">
+        {value ?? "全部作者"}
+      </FilterTrigger>
       <DropdownMenuContent
         align="start"
         side="bottom"
@@ -266,7 +301,7 @@ function AuthorFilter({
       >
         <DropdownMenuItem
           onSelect={() => onSelect(null)}
-          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+          className={ITEM_CLASS}
         >
           <HugeiconsIcon
             icon={UserIcon}
@@ -283,17 +318,10 @@ function AuthorFilter({
           <DropdownMenuItem
             key={author}
             onSelect={() => onSelect(author)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+            className={ITEM_CLASS}
           >
             <span className="min-w-0 flex-1 truncate text-xs">{author}</span>
-            {value === author ? (
-              <HugeiconsIcon
-                icon={Tick02Icon}
-                size={12}
-                strokeWidth={2.25}
-                className="shrink-0 text-primary"
-              />
-            ) : null}
+            <SelectedMark show={value === author} />
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -311,28 +339,13 @@ function DateFilter({
   const label = DATE_PRESETS.find((preset) => preset.id === value)?.label ?? "";
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="xs"
-          variant="ghost"
-          title="按日期筛选"
-          className="h-6 max-w-36 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-        >
-          <HugeiconsIcon
-            icon={Calendar03Icon}
-            size={11}
-            strokeWidth={1.9}
-            className="shrink-0"
-          />
-          <span className="truncate">{label}</span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={9}
-            strokeWidth={2}
-            className="shrink-0 opacity-60"
-          />
-        </Button>
-      </DropdownMenuTrigger>
+      <FilterTrigger
+        title="按日期筛选"
+        icon={Calendar03Icon}
+        className="max-w-36"
+      >
+        {label}
+      </FilterTrigger>
       <DropdownMenuContent
         align="start"
         side="bottom"
@@ -343,19 +356,12 @@ function DateFilter({
           <DropdownMenuItem
             key={preset.id}
             onSelect={() => onSelect(preset.id)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+            className={ITEM_CLASS}
           >
             <span className="min-w-0 flex-1 truncate text-xs">
               {preset.label}
             </span>
-            {value === preset.id ? (
-              <HugeiconsIcon
-                icon={Tick02Icon}
-                size={12}
-                strokeWidth={2.25}
-                className="shrink-0 text-primary"
-              />
-            ) : null}
+            <SelectedMark show={value === preset.id} />
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -399,28 +405,13 @@ function BranchFilter({
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="xs"
-          variant="ghost"
-          title={multiRepo ? "分支筛选只作用于当前仓库" : "按分支筛选"}
-          className="h-6 max-w-36 cursor-pointer gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-        >
-          <HugeiconsIcon
-            icon={GitBranchIcon}
-            size={11}
-            strokeWidth={1.9}
-            className="shrink-0"
-          />
-          <span className="truncate">{value ?? "全部分支"}</span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={9}
-            strokeWidth={2}
-            className="shrink-0 opacity-60"
-          />
-        </Button>
-      </DropdownMenuTrigger>
+      <FilterTrigger
+        title={multiRepo ? "分支筛选只作用于当前仓库" : "按分支筛选"}
+        icon={GitBranchIcon}
+        className="max-w-36"
+      >
+        {value ?? "全部分支"}
+      </FilterTrigger>
       <DropdownMenuContent
         align="start"
         side="bottom"
@@ -429,7 +420,7 @@ function BranchFilter({
       >
         <DropdownMenuItem
           onSelect={() => onSelect(null)}
-          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+          className={ITEM_CLASS}
         >
           <HugeiconsIcon
             icon={GitBranchIcon}
@@ -466,7 +457,7 @@ function BranchFilter({
           <DropdownMenuItem
             key={branch.name}
             onSelect={() => onSelect(branch.name)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5"
+            className={ITEM_CLASS}
           >
             <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
               {branch.name}
@@ -476,14 +467,7 @@ function BranchFilter({
                 current
               </span>
             ) : null}
-            {value === branch.name ? (
-              <HugeiconsIcon
-                icon={Tick02Icon}
-                size={12}
-                strokeWidth={2.25}
-                className="shrink-0 text-primary"
-              />
-            ) : null}
+            <SelectedMark show={value === branch.name} />
           </DropdownMenuItem>
         ))}
         {multiRepo ? (

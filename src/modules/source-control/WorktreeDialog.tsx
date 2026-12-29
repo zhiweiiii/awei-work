@@ -1,3 +1,4 @@
+import { useDialogSession } from "./useDialogSession";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -25,11 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorToast } from "@/lib/errorToast";
 import { toast } from "sonner";
 import { defaultWorktreePath, gitWorktreeAdd } from "./worktreeOps";
-import {
-  currentWorkspaceScopeKey,
-  LOCAL_WORKSPACE,
-  workspaceScopeKey,
-} from "@/modules/workspace";
+import { LOCAL_WORKSPACE } from "@/modules/workspace";
 
 /**
  * Add a linked worktree: pick a target path and an existing branch, or give a
@@ -51,22 +48,9 @@ export function WorktreeDialog({
   onCreated: () => void;
 }) {
   const workspace = LOCAL_WORKSPACE;
-  const scope = workspaceScopeKey(workspace);
-  const identity = JSON.stringify([open, repoRoot, scope]);
-  const identityRef = useRef(identity);
-  const epochRef = useRef(0);
-  if (identityRef.current !== identity) epochRef.current++;
-  identityRef.current = identity;
-  const epoch = epochRef.current;
-  const aliveRef = useRef(false);
+  const { session, aliveRef, isCurrent } = useDialogSession(open, repoRoot);
   const busyRef = useRef(false);
-  const initializedRef = useRef<string | null>(null);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
+  const initializedRef = useRef<object | null>(null);
   // The checked-out branch cannot be shared with a linked worktree ("already
   // checked out"), so it is not pickable; with nothing else left the Select
   // disables and `git worktree add <path>` auto-creates a fresh branch.
@@ -86,8 +70,8 @@ export function WorktreeDialog({
       initializedRef.current = null;
       return;
     }
-    if (initializedRef.current === identity) return;
-    initializedRef.current = identity;
+    if (initializedRef.current === session) return;
+    initializedRef.current = session;
     setBranchName(defaultBranch);
     setPath(defaultWorktreePath(repoRoot, defaultBranch));
     setNewBranch("");
@@ -95,7 +79,7 @@ export function WorktreeDialog({
     setBusy(busyRef.current);
     const timer = setTimeout(() => inputRef.current?.focus(), 0);
     return () => clearTimeout(timer);
-  }, [open, repoRoot, defaultBranch, identity]);
+  }, [open, repoRoot, defaultBranch, session]);
 
   const selectBranch = (name: string) => {
     setBranchName(name);
@@ -105,16 +89,7 @@ export function WorktreeDialog({
   const submit = async () => {
     const target = path.trim();
     const created = newBranch.trim();
-    if (
-      !target ||
-      busyRef.current ||
-      !open ||
-      !aliveRef.current ||
-      identityRef.current !== identity ||
-      epochRef.current !== epoch ||
-      currentWorkspaceScopeKey() !== scope
-    )
-      return;
+    if (!target || busyRef.current || !open || !isCurrent()) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -127,13 +102,7 @@ export function WorktreeDialog({
         },
         workspace,
       );
-      if (
-        !aliveRef.current ||
-        identityRef.current !== identity ||
-        epochRef.current !== epoch ||
-        currentWorkspaceScopeKey() !== scope
-      )
-        return;
+      if (!isCurrent()) return;
       toast.success(
         created
           ? `已在 ${repoName} 为 ${created} 创建工作树`
@@ -142,12 +111,7 @@ export function WorktreeDialog({
       onOpenChange(false);
       onCreated();
     } catch (e) {
-      if (
-        aliveRef.current &&
-        identityRef.current === identity &&
-        epochRef.current === epoch
-      )
-        errorToast(`在 ${repoName} 创建工作树失败`, e);
+      if (isCurrent()) errorToast(`在 ${repoName} 创建工作树失败`, e);
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setBusy(false);

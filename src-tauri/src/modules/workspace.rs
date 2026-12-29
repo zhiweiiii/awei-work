@@ -69,13 +69,7 @@ impl WorkspaceRegistry {
     }
 }
 
-// `None` means "use bootstrapped default". `Some` is canonicalized to defeat
-// symlink/`..` traversal and must sit under an authorized root.
-pub fn authorize_spawn_cwd(
-    registry: &WorkspaceRegistry,
-    cwd: Option<&str>,
-    workspace: &WorkspaceEnv,
-) -> Result<Option<PathBuf>, String> {
+fn canonical_cwd(cwd: Option<&str>, workspace: &WorkspaceEnv) -> Result<Option<PathBuf>, String> {
     let Some(cwd) = cwd.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
@@ -85,6 +79,19 @@ pub fn authorize_spawn_cwd(
     if !canonical.is_dir() {
         return Err(format!("cwd is not a directory: {}", canonical.display()));
     }
+    Ok(Some(canonical))
+}
+
+// `None` means "use bootstrapped default". `Some` is canonicalized to defeat
+// symlink/`..` traversal and must sit under an authorized root.
+pub fn authorize_spawn_cwd(
+    registry: &WorkspaceRegistry,
+    cwd: Option<&str>,
+    workspace: &WorkspaceEnv,
+) -> Result<Option<PathBuf>, String> {
+    let Some(canonical) = canonical_cwd(cwd, workspace)? else {
+        return Ok(None);
+    };
     if !registry.is_authorized(&canonical) {
         return Err(format!(
             "cwd is outside the authorized workspace: {}",
@@ -101,15 +108,9 @@ pub fn authorize_user_spawn_cwd(
     cwd: Option<&str>,
     workspace: &WorkspaceEnv,
 ) -> Result<Option<PathBuf>, String> {
-    let Some(cwd) = cwd.map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(canonical) = canonical_cwd(cwd, workspace)? else {
         return Ok(None);
     };
-    let resolved = resolve_path(cwd, workspace);
-    let canonical =
-        std::fs::canonicalize(&resolved).map_err(|e| format!("cwd not accessible: {e}"))?;
-    if !canonical.is_dir() {
-        return Err(format!("cwd is not a directory: {}", canonical.display()));
-    }
     registry.authorize(&canonical).map_err(|e| e.to_string())?;
     Ok(Some(canonical))
 }

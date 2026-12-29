@@ -17,7 +17,7 @@ type Options = {
 
 const THRESHOLD = 5;
 
-export function resolveExplorerMoveTarget(
+function resolveExplorerMoveTarget(
   source: string,
   rootPath: string,
   hoveredPath: string | null,
@@ -40,7 +40,7 @@ export function resolveExplorerMoveTarget(
   return target;
 }
 
-export function finishExplorerDrag(
+function finishExplorerDrag(
   commit: boolean,
   source: string,
   clientX: number,

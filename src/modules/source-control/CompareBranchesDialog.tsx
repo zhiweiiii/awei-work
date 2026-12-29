@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -6,11 +5,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { type GitLogEntry, native } from "@/lib/native";
 import { GitCompareIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback } from "react";
+import { DialogQueryState } from "./DialogQueryState";
 import { useAsyncQuery } from "@/modules/command-palette/hooks/useAsyncQuery";
 import { LOCAL_WORKSPACE, workspaceScopeKey } from "@/modules/workspace";
 /** Two-column commit comparison: commits only in each branch of the pair. */
@@ -68,21 +67,12 @@ export function CompareBranchesDialog({
             {left} 与 {right}（在 {repoName} 中）。
           </DialogDescription>
         </DialogHeader>
-        {busy ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-[11px] text-muted-foreground">
-            <Spinner className="size-3" />
-            比较中…
-          </div>
-        ) : error ? (
-          <div className="grid gap-2 py-6 text-center">
-            <div className="px-4 text-xs text-destructive">{error}</div>
-            <div className="flex justify-center">
-              <Button variant="ghost" size="sm" onClick={retry}>
-                重试
-              </Button>
-            </div>
-          </div>
-        ) : (
+        <DialogQueryState
+          busy={busy}
+          label="比较中…"
+          error={error}
+          onRetry={retry}
+        >
           <div className="grid grid-cols-2 gap-3">
             <CommitColumn
               title={`仅存在于 ${left}`}
@@ -93,7 +83,7 @@ export function CompareBranchesDialog({
               commits={result?.rightOnly ?? []}
             />
           </div>
-        )}
+        </DialogQueryState>
       </DialogContent>
     </Dialog>
   );

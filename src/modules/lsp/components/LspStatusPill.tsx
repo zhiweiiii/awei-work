@@ -105,8 +105,32 @@ export function LspStatusPill({ filePath }: Props) {
   );
 }
 
-function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
+function SessionActions({ preset }: { preset: LspPreset }) {
   const { busy, run } = useLspAction();
+  return (
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+        disabled={busy}
+        onClick={() => void run(() => restartPresetSessions(preset.id))}
+      >
+        <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
+        重启
+      </button>
+      <button
+        type="button"
+        className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+        disabled={busy}
+        onClick={() => void run(() => setLspActivation(preset.id, "dismissed"))}
+      >
+        停用
+      </button>
+    </div>
+  );
+}
+
+function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -124,27 +148,7 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
           {preset.name} 语言服务已停止
         </div>
         <p className="mb-2 text-muted-foreground">{reason}</p>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-            disabled={busy}
-            onClick={() => void run(() => restartPresetSessions(preset.id))}
-          >
-            <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
-            重启
-          </button>
-          <button
-            type="button"
-            className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-            disabled={busy}
-            onClick={() =>
-              void run(() => setLspActivation(preset.id, "dismissed"))
-            }
-          >
-            停用
-          </button>
-        </div>
+        <SessionActions preset={preset} />
       </PopoverContent>
     </Popover>
   );
@@ -275,7 +279,6 @@ function ActivePill({
   starting: boolean;
   indexing: boolean;
 }) {
-  const { busy, run } = useLspAction();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -318,27 +321,7 @@ function ActivePill({
           {indexing ? "正在初始化项目索引" : starting ? "正在启动" : "正在运行"}
           ，仅用于此项目。
         </p>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-            disabled={busy}
-            onClick={() => void run(() => restartPresetSessions(preset.id))}
-          >
-            <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
-            重启
-          </button>
-          <button
-            type="button"
-            className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-            disabled={busy}
-            onClick={() =>
-              void run(() => setLspActivation(preset.id, "dismissed"))
-            }
-          >
-            停用
-          </button>
-        </div>
+        <SessionActions preset={preset} />
       </PopoverContent>
     </Popover>
   );
