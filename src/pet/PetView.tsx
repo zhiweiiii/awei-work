@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, useCallback } from "react";
+import { type CSSProperties, useCallback } from "react";
 import { Notification } from "./Notification";
 import { PetLauncher } from "./PetLauncher";
 import { ProjectDots } from "./ProjectDots";
@@ -28,7 +28,7 @@ export type PetAction =
 
 export function PetView({
   view,
-  embedded = false,
+  box,
   below = false,
   iconStyle,
   noticeStyle,
@@ -36,24 +36,26 @@ export function PetView({
   onDrag,
 }: {
   view: PetViewState;
-  embedded?: boolean;
+  /** Set when drawn inside the main window. */
+  box?: CSSProperties;
   below?: boolean;
   iconStyle: CSSProperties;
   noticeStyle: CSSProperties;
   onAction: (action: PetAction) => void;
-  onDrag?: (event: PointerEvent<HTMLButtonElement>) => void;
+  onDrag?: (grab: { x: number; y: number }) => void;
 }) {
   const { bubble } = view;
   return (
     // biome-ignore lint/a11y/useSemanticElements: This group contains window actions and notices, not form fields.
     <div
-      className={embedded ? "pet-window pet-embedded" : "pet-window"}
+      style={box}
+      className={box ? "pet-window pet-embedded" : "pet-window"}
       role="group"
       aria-label="桌面宠物"
       data-below={below}
       onMouseDown={(event) => {
         // Clicking the embedded pet must not take the caret from the terminal.
-        if (embedded) event.preventDefault();
+        if (box) event.preventDefault();
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.repeat && bubble) {

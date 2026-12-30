@@ -350,7 +350,7 @@ export function FileHistoryDialog({
                           </div>
                         ) : diffEntry?.state === "loaded" ? (
                           <>
-                            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/40 p-2.5 font-mono text-[10px] leading-snug text-foreground/85">
+                            <pre className="show-scrollbar max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/40 p-2.5 font-mono text-[10px] leading-snug text-foreground/85">
                               {diffEntry.text || "无差异。"}
                             </pre>
                             {diffEntry.truncated ? (

@@ -1,6 +1,5 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { errorToast } from "@/lib/errorToast";
 import { invoke } from "@tauri-apps/api/core";
@@ -56,6 +55,7 @@ import {
   DEFAULT_INDENT,
   languageCompartment,
 } from "./lib/extensions";
+import { patchView } from "./lib/patchView";
 import { detectEol, normalizeToLf, restoreEol } from "./lib/eol";
 import { resolveLanguage, resolveLanguageSync } from "./lib/languageResolver";
 import { useEditorThemeExt } from "./lib/useEditorThemeExt";
@@ -174,7 +174,9 @@ type LoadState =
       originalContent: string;
       modifiedContent: string;
       isBinary: boolean;
+      tooLarge: boolean;
       fallbackPatch: string;
+      truncated: boolean;
       /** Resolved before mount: a late compartment reconfigure would leave
        * the merge view's deleted-chunk widgets unhighlighted. */
       langExt: Extension | null;
@@ -213,7 +215,9 @@ function loadStateFromCache(
     originalContent: hit.originalContent,
     modifiedContent: hit.modifiedContent,
     isBinary: hit.isBinary,
+    tooLarge: hit.tooLarge,
     fallbackPatch: hit.fallbackPatch,
+    truncated: hit.truncated,
     langExt: resolveLanguageSync(source.path)?.ext ?? null,
   };
 }
@@ -317,7 +321,9 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
             originalContent: res.originalContent,
             modifiedContent: res.modifiedContent,
             isBinary: res.isBinary,
+            tooLarge: res.tooLarge,
             fallbackPatch: res.fallbackPatch,
+            truncated: res.truncated,
             langExt: lang?.ext ?? null,
           });
         })
@@ -370,6 +376,7 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
     const fallbackPatch = loaded?.fallbackPatch ?? "";
 
     const isTooLarge =
+      (loaded?.tooLarge ?? false) ||
       originalContent.length > LARGE_FILE_THRESHOLD ||
       modifiedContent.length > LARGE_FILE_THRESHOLD;
     const useFallback = isBinary || isTooLarge;
@@ -534,6 +541,20 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
       [useFallback, fallbackPatch],
     );
 
+    const patch = useMemo(
+      () => (useFallback ? patchView(fallbackPatch) : null),
+      [useFallback, fallbackPatch],
+    );
+    const patchExtensions = useMemo(
+      () => [
+        ...SHARED_EXT,
+        ...READONLY_EXT,
+        EditorView.lineWrapping,
+        patch?.extension ?? [],
+      ],
+      [patch],
+    );
+
     return (
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3">
@@ -672,11 +693,35 @@ export const GitDiffPane = forwardRef<GitDiffPaneHandle, Props>(
               {state.message}
             </div>
           ) : useFallback ? (
-            <ScrollArea className="h-full">
-              <pre className="min-h-full whitespace-pre-wrap wrap-break-word p-4 font-mono text-[12px] leading-relaxed text-muted-foreground">
-                {fallbackPatch || "此文件无法预览差异。"}
-              </pre>
-            </ScrollArea>
+            patch?.text ? (
+              <div className="flex h-full flex-col">
+                {loaded?.truncated ? (
+                  <div className="shrink-0 border-b border-border/60 px-3 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                    改动内容过多，只显示前 2 MB，增删行数也只统计这部分。
+                  </div>
+                ) : null}
+                <CodeMirror
+                  ref={cmRef}
+                  value={patch.text}
+                  theme={themeExt}
+                  extensions={patchExtensions}
+                  editable={false}
+                  height="100%"
+                  className="min-h-0 flex-1"
+                  basicSetup={{
+                    lineNumbers: false,
+                    foldGutter: false,
+                    highlightActiveLine: false,
+                    highlightActiveLineGutter: false,
+                    searchKeymap: true,
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center px-6 text-center text-[11.5px] text-muted-foreground">
+                {isBinary ? "二进制文件，无法预览差异。" : "没有可显示的改动。"}
+              </div>
+            )
           ) : (
             <CodeMirror
               key={`${foldRevision}:${collapseUnchanged}:${contextLines}:${langExt ? "lang" : "nolang"}`}

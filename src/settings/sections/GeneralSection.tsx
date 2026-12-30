@@ -37,6 +37,7 @@ import {
   setAutostart,
   setExplorerGitDecorations,
   setGitCommitMessageModel,
+  setPetSize,
   setRestoreWindowState,
   setTerminalCursorBlink,
   setTerminalCursorStyle,
@@ -94,6 +95,9 @@ const SHELL_AUTO = "auto";
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.0;
 const ZOOM_STEP = 0.05;
+const PET_SIZE_MIN = 50;
+const PET_SIZE_MAX = 150;
+const PET_SIZE_STEP = 5;
 
 export function GeneralSection() {
   const { mode, setMode } = useTheme();
@@ -130,6 +134,7 @@ export function GeneralSection() {
   const terminalFontSize = usePreferencesStore((s) => s.terminalFontSize);
   const terminalScrollback = usePreferencesStore((s) => s.terminalScrollback);
   const zoomLevel = usePreferencesStore((s) => s.zoomLevel);
+  const petSize = usePreferencesStore((s) => s.petSize);
   const autostartInFlight = useRef(false);
   const autostartGeneration = useRef(0);
   const mountedRef = useRef(true);
@@ -237,6 +242,28 @@ export function GeneralSection() {
             max={ZOOM_MAX}
             step={ZOOM_STEP}
             onValueChange={(v) => savePreference(setZoomLevel(v[0] ?? 1))}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label>桌面宠物</Label>
+        <div className="flex flex-col gap-3 rounded-lg border border-border/60 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11.5px] text-muted-foreground">
+              宠物大小
+            </span>
+            <span className="tabular-nums text-[11px] text-muted-foreground">
+              {petSize}%
+            </span>
+          </div>
+          <SettingSlider
+            label="宠物大小"
+            value={[petSize]}
+            min={PET_SIZE_MIN}
+            max={PET_SIZE_MAX}
+            step={PET_SIZE_STEP}
+            onValueChange={(v) => savePreference(setPetSize(v[0] ?? 100))}
           />
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { type PointerEvent, useRef } from "react";
+import { useRef } from "react";
 import { PetSprite } from "./PetSprite";
 
 export function PetLauncher({
@@ -12,7 +12,8 @@ export function PetLauncher({
   label: string;
   pending: boolean;
   onActivate: () => void;
-  onDrag?: (event: PointerEvent<HTMLButtonElement>) => void;
+  /** Receives the grabbed point in window coordinates. */
+  onDrag?: (grab: { x: number; y: number }) => void;
 }) {
   const pointer = useRef<{ id: number; x: number; y: number } | null>(null);
   const dragged = useRef(false);
@@ -42,13 +43,14 @@ export function PetLauncher({
           !origin ||
           !onDrag ||
           origin.id !== event.pointerId ||
+          (event.buttons & 1) === 0 ||
           Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6
         )
           return;
         dragged.current = true;
         pointer.current = null;
         event.currentTarget.releasePointerCapture(event.pointerId);
-        onDrag(event);
+        onDrag({ x: origin.x, y: origin.y });
       }}
       onPointerUp={() => {
         pointer.current = null;

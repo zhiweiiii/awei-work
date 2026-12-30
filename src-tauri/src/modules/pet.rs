@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::modules::pty::PtyState;
@@ -7,6 +7,7 @@ mod activity;
 mod bounds;
 pub mod choices;
 pub mod dock;
+pub mod drag;
 mod layout;
 mod position;
 pub mod reminders;
@@ -33,6 +34,11 @@ pub struct PetWindowState {
     docked: AtomicBool,
     refresh_queued: AtomicBool,
     layout: std::sync::Mutex<Option<layout::Layout>>,
+    /// Where the user left the pet. Screen changes may push the window away;
+    /// every arrangement starts from here, so it comes back on its own.
+    home: std::sync::Mutex<Option<position::Anchor>>,
+    /// Percent of the normal size; 0 until the pet window reports it.
+    size: AtomicU32,
     reminders: std::sync::Mutex<Vec<reminders::Reminder>>,
     choices: choices::ChoiceState,
     #[cfg(windows)]
@@ -229,8 +235,10 @@ fn queue_layout(window: &tauri::WebviewWindow) {
     });
 }
 
-fn surface_work(window: &tauri::WebviewWindow) -> Result<(i32, i32, i32, i32), String> {
-    let position = window.outer_position().map_err(|e| e.to_string())?;
+fn surface_work(
+    window: &tauri::WebviewWindow,
+    position: tauri::PhysicalPosition<i32>,
+) -> Result<(i32, i32, i32, i32), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let center = (
         position
@@ -292,6 +300,11 @@ fn initialize_surface(
             break;
         }
     }
+    *window
+        .state::<PetWindowState>()
+        .home
+        .lock()
+        .map_err(|_| "pet position unavailable")? = Some(anchor);
     let position = window.outer_position().map_err(|e| e.to_string())?;
     log::info!(
         "pet position initialized: restored={} anchor={anchor:?} origin=({}, {}) scale={}",
@@ -311,15 +324,21 @@ fn arrange_panel(
     let state = app.state::<PetWindowState>();
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let mut position = window.outer_position().map_err(|e| e.to_string())?;
-    let (left, top, right, bottom) = surface_work(window)?;
-    let offset_x = (layout::ICON.x * scale).round() as i32;
-    let offset_y = (layout::ICON.y * scale).round() as i32;
-    let icon_width = (layout::ICON.width * scale).ceil() as i32;
-    let icon_height = (layout::ICON.height * scale).ceil() as i32;
+    let home = *state.home.lock().map_err(|_| "pet position unavailable")?;
+    let wanted = home.map_or(position, |anchor| anchor.origin(scale).into());
+    let (left, top, right, bottom) = surface_work(window, wanted)?;
+    let icon = layout::icon(match state.size.load(Ordering::Acquire) {
+        0 => 1.0,
+        percent => f64::from(percent) / 100.0,
+    });
+    let offset_x = (icon.x * scale).round() as i32;
+    let offset_y = (icon.y * scale).round() as i32;
+    let icon_width = (icon.width * scale).ceil() as i32;
+    let icon_height = (icon.height * scale).ceil() as i32;
     let clamped = bounds::anchor(
         (
-            position.x.saturating_add(offset_x),
-            position.y.saturating_add(offset_y),
+            wanted.x.saturating_add(offset_x),
+            wanted.y.saturating_add(offset_y),
         ),
         (icon_width as u32, icon_height as u32),
         (icon_width as u32, icon_height as u32),
@@ -347,7 +366,7 @@ fn arrange_panel(
             .set_position(tauri::PhysicalPosition::new(x, y))
             .map_err(|e| e.to_string())?;
         log::info!(
-            "pet position clamped to work area: origin=({}, {}) target=({x}, {y}) scale={scale}",
+            "pet position corrected: origin=({}, {}) target=({x}, {y}) scale={scale}",
             position.x,
             position.y
         );
@@ -359,6 +378,7 @@ fn arrange_panel(
         .map_or(1, |current| current.revision.saturating_add(1));
     let next = layout::arrange(
         mode,
+        icon,
         (f64::from(position.x) / scale, f64::from(position.y) / scale),
         layout::Rect {
             x: f64::from(left) / scale,
@@ -399,12 +419,14 @@ fn arrange_panel(
 pub async fn pet_set_notification(
     app: tauri::AppHandle,
     notification: bool,
+    size: u32,
 ) -> Result<layout::Layout, String> {
     let state = app.state::<PetWindowState>();
     let _guard = state.lifecycle.lock().await;
     if state.stopping.load(Ordering::Acquire) {
         return Err("程序正在退出".into());
     }
+    state.size.store(size.clamp(50, 150), Ordering::Release);
     let window = app.get_webview_window(LABEL).ok_or("宠物窗口不可用")?;
     on_window_thread(window, move |window| {
         if !window.is_visible().map_err(|e| e.to_string())? {

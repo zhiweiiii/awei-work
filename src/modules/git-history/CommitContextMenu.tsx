@@ -577,7 +577,7 @@ function CommitDiffDialog({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            <pre className="min-h-0 flex-1 overflow-auto rounded-xl bg-muted/40 p-3 font-mono text-[10.5px] leading-relaxed text-foreground/90 [scrollbar-gutter:stable]">
+            <pre className="show-scrollbar min-h-0 flex-1 overflow-auto rounded-xl bg-muted/40 p-3 font-mono text-[10.5px] leading-relaxed text-foreground/90 [scrollbar-gutter:stable]">
               {diff?.diffText || "（无更改）"}
             </pre>
             {diff?.truncated ? (

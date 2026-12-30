@@ -9,6 +9,19 @@ pub(super) const ICON: Rect = Rect {
     height: 86.0,
 };
 
+/// The icon at `size` times its normal artwork, around the same centre. The
+/// 4px margin on each side does not scale.
+pub(super) fn icon(size: f64) -> Rect {
+    let width = (ICON.width - 8.0) * size + 8.0;
+    let height = (ICON.height - 8.0) * size + 8.0;
+    Rect {
+        x: ICON.x + (ICON.width - width) / 2.0,
+        y: ICON.y + (ICON.height - height) / 2.0,
+        width,
+        height,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Rect {
@@ -36,11 +49,17 @@ pub struct Layout {
     pub(super) tail: f64,
 }
 
-pub(super) fn arrange(mode: Mode, origin: (f64, f64), work: Rect, revision: u64) -> Layout {
+pub(super) fn arrange(
+    mode: Mode,
+    icon: Rect,
+    origin: (f64, f64),
+    work: Rect,
+    revision: u64,
+) -> Layout {
     let mut layout = Layout {
         revision,
         mode,
-        icon: ICON,
+        icon,
         bubble: None,
         below: false,
         tail: 0.0,
@@ -50,18 +69,18 @@ pub(super) fn arrange(mode: Mode, origin: (f64, f64), work: Rect, revision: u64)
     }
     let width = 312.0_f64.min((work.width - 8.0).max(1.0));
     let height = 98.0;
-    let above = (origin.1 + ICON.y - work.y - 10.0).max(0.0);
-    let below = (work.y + work.height - origin.1 - ICON.y - ICON.height - 10.0).max(0.0);
+    let above = (origin.1 + icon.y - work.y - 10.0).max(0.0);
+    let below = (work.y + work.height - origin.1 - icon.y - icon.height - 10.0).max(0.0);
     let down = above < height && below > above;
     let height = height.min(if down { below } else { above }).max(1.0);
-    let left = (origin.0 + ICON.x + ICON.width - width).clamp(
+    let left = (origin.0 + icon.x + icon.width - width).clamp(
         work.x + 4.0,
         (work.x + work.width - 4.0 - width).max(work.x + 4.0),
     );
     let top = if down {
-        origin.1 + ICON.y + ICON.height + 10.0
+        origin.1 + icon.y + icon.height + 10.0
     } else {
-        origin.1 + ICON.y - 10.0 - height
+        origin.1 + icon.y - 10.0 - height
     };
     layout.bubble = Some(Rect {
         x: left - origin.0,
@@ -72,7 +91,7 @@ pub(super) fn arrange(mode: Mode, origin: (f64, f64), work: Rect, revision: u64)
     layout.below = down;
     let end = (width - 12.0).max(0.0);
     let inset = 8.0_f64.min(end / 2.0);
-    layout.tail = (ICON.x + ICON.width / 2.0 - (left - origin.0) - 6.0).clamp(inset, end - inset);
+    layout.tail = (icon.x + icon.width / 2.0 - (left - origin.0) - 6.0).clamp(inset, end - inset);
     layout
 }
 

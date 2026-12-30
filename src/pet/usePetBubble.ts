@@ -1,29 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { layoutStyles, type PetLayout } from "./petLayout";
 
 export function usePetBubble(
   visible: boolean,
   epoch: number,
   notification: boolean,
+  size: number,
 ) {
   const scope = `${visible}:${epoch}`;
   const latest = useRef({ scope, notification });
   latest.current = { scope, notification };
-  const [revision, setRevision] = useState(0);
   const transition = useMemo(
-    () => ({ scope, notification, revision }),
-    [scope, notification, revision],
+    () => ({ scope, notification, size }),
+    [scope, notification, size],
   );
   const [applied, setApplied] = useState<{ scope: string; layout?: PetLayout }>(
     { scope: "" },
   );
   useEffect(() => {
     if (!visible) return;
-    const { scope, notification } = transition;
+    const { scope, notification, size } = transition;
     let alive = true;
-    void invoke<PetLayout>("pet_set_notification", { notification })
+    void invoke<PetLayout>("pet_set_notification", { notification, size })
       .then((layout) => {
         if (alive && latest.current.scope === scope)
           setApplied((previous) =>
@@ -66,17 +66,15 @@ export function usePetBubble(
       release?.();
     };
   }, [visible, scope]);
-  const reposition = useCallback(() => {
-    if (visible && latest.current.scope === scope)
-      setRevision((current) => current + 1);
-  }, [visible, scope]);
   return {
     notification:
       visible &&
       notification &&
       applied.scope === scope &&
       applied.layout?.mode === "notice",
-    styles: layoutStyles(applied.scope === scope ? applied.layout : undefined),
-    reposition,
+    styles: layoutStyles(
+      applied.scope === scope ? applied.layout : undefined,
+      size / 100,
+    ),
   };
 }

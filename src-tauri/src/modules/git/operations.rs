@@ -227,6 +227,31 @@ fn diff_inner(
     })
 }
 
+/// `git diff` ignores untracked files, so compare them against nothing.
+fn untracked_diff(repo_root: &ResolvedGitDirectory, rel_path: &str) -> Result<GitDiffResult> {
+    let output = run_git(
+        &repo_root.workspace,
+        Some(&repo_root.git_path),
+        [
+            "diff",
+            "--no-ext-diff",
+            "--no-index",
+            "--",
+            "/dev/null",
+            rel_path,
+        ],
+        DEFAULT_TIMEOUT_SECS,
+    )?;
+    // --no-index implies --exit-code: 1 means the files differ.
+    if output.exit_code != Some(1) {
+        ensure_success(&output, "git diff failed")?;
+    }
+    Ok(GitDiffResult {
+        diff_text: lossy_text(output.stdout),
+        truncated: output.truncated,
+    })
+}
+
 pub fn diff_content(
     registry: &WorkspaceRegistry,
     repo_root: &str,
@@ -270,14 +295,20 @@ pub fn diff_content(
     } else {
         read_text_file(&worktree_path)?
     };
-    let patch = diff_inner(&repo_root, Some(&rel_path), staged)?;
+    let mut patch = diff_inner(&repo_root, Some(&rel_path), staged)?;
+    if !staged && patch.diff_text.is_empty() && matches!(original, TextSource::Missing) {
+        patch = untracked_diff(&repo_root, &rel_path)?;
+    }
     let is_binary =
         matches!(original, TextSource::Binary) || matches!(modified, TextSource::Binary);
+    let too_large =
+        matches!(original, TextSource::TooLarge) || matches!(modified, TextSource::TooLarge);
 
     Ok(GitDiffContentResult {
         original_content: original.into_text(),
         modified_content: modified.into_text(),
         is_binary,
+        too_large,
         fallback_patch: patch.diff_text,
         truncated: patch.truncated,
     })
@@ -810,11 +841,14 @@ pub fn commit_file_diff(
 
     let is_binary =
         matches!(original, TextSource::Binary) || matches!(modified, TextSource::Binary);
+    let too_large =
+        matches!(original, TextSource::TooLarge) || matches!(modified, TextSource::TooLarge);
 
     Ok(GitDiffContentResult {
         original_content: original.into_text(),
         modified_content: modified.into_text(),
         is_binary,
+        too_large,
         fallback_patch: patch_text,
         truncated: patch_output.truncated,
     })

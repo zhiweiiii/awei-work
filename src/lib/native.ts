@@ -49,6 +49,7 @@ export type GitDiffContentResult = {
   originalContent: string;
   modifiedContent: string;
   isBinary: boolean;
+  tooLarge: boolean;
   fallbackPatch: string;
   truncated: boolean;
 };

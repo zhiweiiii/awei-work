@@ -774,7 +774,7 @@ const ScopedGitHistoryPane = forwardRef<GitHistoryPaneHandle, Props>(
               <div
                 ref={scrollRef}
                 onScroll={handleScroll}
-                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+                className="show-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
               >
                 <div
                   style={{
@@ -1474,7 +1474,7 @@ function CommitFiles({
           {filesEntry.files.length}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+      <div className="show-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
         <ul className="space-y-px px-1.5 pb-2">
           {filesEntry.files.map((file) => (
             <li key={file.path}>

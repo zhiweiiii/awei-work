@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { Menu } from "@tauri-apps/api/menu";
-import { getCurrentWindow, Window } from "@tauri-apps/api/window";
+import { Window } from "@tauri-apps/api/window";
+import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
-  type PointerEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -57,6 +57,7 @@ export function PetApp() {
     visible,
     epoch,
     !!actionError || !!reminder.shown || !!notice.session,
+    usePreferencesStore((s) => s.petSize),
   );
   const dragGate = useRef(false);
   const revealGate = useRef(false);
@@ -116,24 +117,20 @@ export function PetApp() {
     else void reveal(notice.session);
   };
   const startDrag = useCallback(
-    async (event: PointerEvent<HTMLButtonElement>) => {
-      if ((event.buttons & 1) === 0 || !event.isPrimary || dragGate.current)
-        return;
-      event.preventDefault();
-      event.stopPropagation();
+    async (grab: { x: number; y: number }) => {
+      if (dragGate.current) return;
       dragGate.current = true;
       try {
-        await getCurrentWindow().startDragging();
+        await invoke("pet_drag", grab);
       } catch {
         if (latestScope.current === scope)
           setError({ scope, text: "拖动失败，请重试。" });
       } finally {
         dragGate.current = false;
-        bubble.reposition();
         void checkFocus();
       }
     },
-    [scope, bubble.reposition, checkFocus],
+    [scope, checkFocus],
   );
   const contextMenu = async (projectsOnly = false) => {
     if (menuGate.current || !visible) return;
@@ -310,7 +307,7 @@ export function PetApp() {
       iconStyle={bubble.styles.icon}
       noticeStyle={bubble.styles.notice}
       onAction={send}
-      onDrag={(event) => void startDrag(event)}
+      onDrag={(grab) => void startDrag(grab)}
     />
   );
 }

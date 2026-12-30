@@ -113,6 +113,8 @@ pub fn git_show_text(workspace: &WorkspaceEnv, repo_root: &str, spec: &str) -> R
             OsStr::new("show"),
             OsStr::new("--no-textconv"),
             OsStr::new(spec),
+            // Without this a missing `:[id].tsx` is taken as a pathspec and succeeds.
+            OsStr::new("--"),
         ],
         DEFAULT_TIMEOUT_SECS,
     )?;
@@ -122,13 +124,7 @@ pub fn git_show_text(workspace: &WorkspaceEnv, repo_root: &str, spec: &str) -> R
     if output.exit_code != Some(0) {
         return Ok(TextSource::Missing);
     }
-    if output.truncated {
-        return Err(GitError::command(
-            "git show",
-            "file content exceeds the output limit",
-        ));
-    }
-    Ok(decode_text(output.stdout))
+    Ok(decode_text(output.stdout, output.truncated))
 }
 
 pub fn git_stdout_line_opt<I, S>(
@@ -178,26 +174,12 @@ pub fn read_text_file(path: &Path) -> Result<TextSource> {
     if !meta.is_file() {
         return Ok(TextSource::Missing);
     }
-    let size = meta.len();
-    if size > MAX_FILE_BYTES {
-        return Err(GitError::FileTooLarge {
-            path: path.to_path_buf(),
-            size,
-            max: MAX_FILE_BYTES,
-        });
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
+    let mut bytes = Vec::with_capacity(meta.len().min(MAX_FILE_BYTES + 1) as usize);
     std::fs::File::open(path)?
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(GitError::FileTooLarge {
-            path: path.to_path_buf(),
-            size: bytes.len() as u64,
-            max: MAX_FILE_BYTES,
-        });
-    }
-    Ok(decode_text(bytes))
+    let truncated = bytes.len() as u64 > MAX_FILE_BYTES;
+    Ok(decode_text(bytes, truncated))
 }
 
 pub fn run_git<I, S>(
@@ -327,10 +309,13 @@ fn classify_auth_error(stderr: &str) -> Option<GitError> {
     None
 }
 
-fn decode_text(bytes: Vec<u8>) -> TextSource {
+fn decode_text(bytes: Vec<u8>, truncated: bool) -> TextSource {
     let sniff_len = bytes.len().min(8192);
     if bytes[..sniff_len].contains(&0) {
         return TextSource::Binary;
+    }
+    if truncated {
+        return TextSource::TooLarge;
     }
     match String::from_utf8(bytes) {
         Ok(text) => TextSource::Text(text),

@@ -612,7 +612,7 @@ export const EditorPane = memo(
             }
           }}
           className={cn(
-            "absolute right-2 top-2 z-10 flex size-6 items-center justify-center rounded-md",
+            "absolute right-6 top-2 z-10 flex size-6 items-center justify-center rounded-md",
             "border border-border/50 bg-background/80 text-muted-foreground backdrop-blur",
             "opacity-0 transition-opacity hover:bg-accent hover:text-foreground",
             "focus-visible:opacity-100 group-hover/pane:opacity-100",

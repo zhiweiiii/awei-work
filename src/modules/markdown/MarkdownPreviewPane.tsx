@@ -167,7 +167,7 @@ export const MarkdownPreviewPane = forwardRef<MarkdownPreviewPaneHandle, Props>(
         )}
       >
         <MarkdownViewToggle mode="rendered" onChange={onSetView} />
-        <div className="markdown-preview relative min-h-0 flex-1 overflow-auto">
+        <div className="markdown-preview show-scrollbar relative min-h-0 flex-1 overflow-auto">
           <div className="px-8 py-6" ref={contentRef}>
             {status.status === "loading" && (
               <p className="text-[12px] text-muted-foreground">正在加载</p>

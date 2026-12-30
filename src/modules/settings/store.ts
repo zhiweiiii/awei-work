@@ -98,6 +98,8 @@ export type Preferences = {
   hiddenAgents: ConversationAgent[];
   /** Whether the floating pet was on screen when the app last closed. */
   petOpen: boolean;
+  /** Pet size in percent. */
+  petSize: number;
   /** Fold a run of directories that each hold only the next one. */
   compactFolders: boolean;
   /** Relays Claude Code can be pointed at, and which one is selected. */
@@ -176,6 +178,7 @@ const KEY_AGENT_KEY_PASSTHROUGH = "agentKeyPassthrough";
 const KEY_TASKBAR_ALERT = "taskbarAlert";
 const KEY_HIDDEN_AGENTS = "hiddenAgents";
 const KEY_PET_OPEN = "petOpen";
+const KEY_PET_SIZE = "petSize";
 const KEY_COMPACT_FOLDERS = "compactFolders";
 const KEY_CLAUDE_GATEWAY = "claudeGateway";
 /** Parameter sets written by the panel this replaced. Read once, to carry an
@@ -248,6 +251,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   taskbarAlert: true,
   hiddenAgents: [],
   petOpen: false,
+  petSize: 100,
   compactFolders: true,
   claudeGateway: {
     providers: [],
@@ -377,6 +381,7 @@ export async function loadPreferences(): Promise<Preferences> {
       get<ConversationAgent[]>(KEY_HIDDEN_AGENTS) ??
       DEFAULT_PREFERENCES.hiddenAgents,
     petOpen: get<boolean>(KEY_PET_OPEN) ?? DEFAULT_PREFERENCES.petOpen,
+    petSize: get<number>(KEY_PET_SIZE) ?? DEFAULT_PREFERENCES.petSize,
     compactFolders:
       get<boolean>(KEY_COMPACT_FOLDERS) ?? DEFAULT_PREFERENCES.compactFolders,
     claudeGateway:
@@ -589,6 +594,10 @@ export async function setAgentKeyPassthrough(value: boolean): Promise<void> {
 
 export async function setPetOpen(value: boolean): Promise<void> {
   await writePref(KEY_PET_OPEN, value);
+}
+
+export async function setPetSize(value: number): Promise<void> {
+  await writePref(KEY_PET_SIZE, value);
 }
 
 export async function setCompactFolders(value: boolean): Promise<void> {
@@ -920,6 +929,7 @@ export async function onPreferencesChange(
     [KEY_TASKBAR_ALERT]: "taskbarAlert",
     [KEY_HIDDEN_AGENTS]: "hiddenAgents",
     [KEY_PET_OPEN]: "petOpen",
+    [KEY_PET_SIZE]: "petSize",
     [KEY_COMPACT_FOLDERS]: "compactFolders",
     [KEY_CLAUDE_GATEWAY]: "claudeGateway",
     [KEY_EXPLORER_GIT_DECORATIONS]: "explorerGitDecorations",

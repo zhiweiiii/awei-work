@@ -331,6 +331,7 @@ pub fn run() {
             pet::close_pet_window,
             pet::pet_window_open,
             pet::dock::pet_docked,
+            pet::drag::pet_drag,
             pet::reminders::pet_reminders,
             pet::reminders::pet_dismiss_reminder,
             sessions::agent_sessions,

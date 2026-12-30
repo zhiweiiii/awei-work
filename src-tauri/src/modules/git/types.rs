@@ -110,6 +110,7 @@ pub struct GitDiffContentResult {
     pub original_content: String,
     pub modified_content: String,
     pub is_binary: bool,
+    pub too_large: bool,
     pub fallback_patch: String,
     pub truncated: bool,
 }
@@ -267,6 +268,7 @@ pub(crate) struct GitOutput {
 pub(crate) enum TextSource {
     Missing,
     Binary,
+    TooLarge,
     Text(String),
 }
 
@@ -274,7 +276,7 @@ impl TextSource {
     pub(crate) fn into_text(self) -> String {
         match self {
             TextSource::Text(text) => text,
-            TextSource::Missing | TextSource::Binary => String::new(),
+            TextSource::Missing | TextSource::Binary | TextSource::TooLarge => String::new(),
         }
     }
 }

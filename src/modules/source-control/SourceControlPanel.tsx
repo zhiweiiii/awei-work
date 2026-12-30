@@ -1208,7 +1208,7 @@ function ScopedSourceControlPanel({
               >
                 <div
                   ref={scrollRef}
-                  className="h-full overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+                  className="show-scrollbar h-full overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
                 >
                   <div
                     style={{

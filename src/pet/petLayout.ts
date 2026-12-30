@@ -12,8 +12,42 @@ export type PetLayout = {
 };
 type Style = CSSProperties & Record<`--${string}`, string>;
 
-export function layoutStyles(layout: PetLayout | undefined) {
-  const icon = layout?.icon ?? { x: 364, y: 457, width: 68, height: 86 };
+const ICON_WIDTH = 60;
+const ICON_HEIGHT = 78;
+
+/** The icon keeps its base layout and scales as a whole, dots included. */
+function iconStyle(left: number, top: number, scale: number) {
+  return {
+    left,
+    top,
+    width: ICON_WIDTH,
+    height: ICON_HEIGHT,
+    transform: `scale(${scale})`,
+    transformOrigin: "0 0",
+  } satisfies CSSProperties;
+}
+
+export function embeddedStyles(scale: number) {
+  const width = ICON_WIDTH * scale;
+  const height = ICON_HEIGHT * scale;
+  const notice: Style = {
+    right: 0,
+    bottom: height + 10,
+    width: 312,
+    maxHeight: 98,
+    "--pet-tail-left": `${312 - width / 2 - 7}px`,
+    "--pet-bubble-height": "98px",
+  };
+  return { box: { width, height }, icon: iconStyle(0, 0, scale), notice };
+}
+
+export function layoutStyles(layout: PetLayout | undefined, scale: number) {
+  const icon = layout?.icon ?? {
+    x: 394 - (ICON_WIDTH * scale) / 2,
+    y: 496 - (ICON_HEIGHT * scale) / 2,
+    width: ICON_WIDTH * scale + 8,
+    height: ICON_HEIGHT * scale + 8,
+  };
   const bubble = layout?.bubble ?? {
     x: icon.x + icon.width - 312,
     y: icon.y - 108,
@@ -33,12 +67,7 @@ export function layoutStyles(layout: PetLayout | undefined) {
   };
   return {
     below,
-    icon: {
-      left: icon.x + 4,
-      top: icon.y + 4,
-      width: icon.width - 8,
-      height: icon.height - 8,
-    } satisfies CSSProperties,
+    icon: iconStyle(icon.x + 4, icon.y + 4, (icon.width - 8) / ICON_WIDTH),
     notice,
   };
 }

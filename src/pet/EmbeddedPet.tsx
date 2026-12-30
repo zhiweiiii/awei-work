@@ -1,7 +1,9 @@
 import "./pet.css";
 
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { type CSSProperties, useEffect, useState } from "react";
+import { usePreferencesStore } from "@/modules/settings/preferences";
+import { useEffect, useMemo, useState } from "react";
+import { embeddedStyles } from "./petLayout";
 import {
   PET_ACTION_EVENT,
   PET_VIEW_EVENT,
@@ -10,16 +12,6 @@ import {
   type PetViewState,
 } from "./PetView";
 import { usePetDocked } from "./window";
-
-const ICON_STYLE: CSSProperties = { inset: 0 };
-const NOTICE_STYLE = {
-  right: 0,
-  bottom: 88,
-  width: 312,
-  maxHeight: 98,
-  "--pet-tail-left": "275px",
-  "--pet-bubble-height": "98px",
-} as CSSProperties;
 
 function send(action: PetAction) {
   void emitTo("pet", PET_ACTION_EVENT, action);
@@ -32,6 +24,8 @@ export function EmbeddedPet() {
 }
 
 function DockedPet() {
+  const size = usePreferencesStore((s) => s.petSize);
+  const styles = useMemo(() => embeddedStyles(size / 100), [size]);
   const [view, setView] = useState<PetViewState | null>(null);
   useEffect(() => {
     let alive = true;
@@ -52,10 +46,10 @@ function DockedPet() {
   }, []);
   return view ? (
     <PetView
-      embedded
+      box={styles.box}
       view={view}
-      iconStyle={ICON_STYLE}
-      noticeStyle={NOTICE_STYLE}
+      iconStyle={styles.icon}
+      noticeStyle={styles.notice}
       onAction={send}
     />
   ) : null;

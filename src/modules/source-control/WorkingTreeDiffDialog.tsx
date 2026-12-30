@@ -68,7 +68,7 @@ export function WorkingTreeDiffDialog({
           onRetry={retry}
         >
           {diff?.diffText ? (
-            <pre className="max-h-96 overflow-y-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-snug whitespace-pre-wrap break-all text-foreground/85">
+            <pre className="show-scrollbar max-h-96 overflow-y-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-snug whitespace-pre-wrap break-all text-foreground/85">
               {diff.diffText}
             </pre>
           ) : (
