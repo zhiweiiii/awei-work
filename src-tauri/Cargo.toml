@@ -1,6 +1,6 @@
 [package]
 name = "awei-work"
-version = "1.4.7"
+version = "1.4.8"
 description = "awei-work, a terminal-first workspace for Claude Code and Codex"
 authors = ["zhiweiiii", "crynta"]
 license = "Apache-2.0"
@@ -112,6 +112,7 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 
 [profile.dev]

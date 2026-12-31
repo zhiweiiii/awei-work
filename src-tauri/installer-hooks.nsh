@@ -43,7 +43,53 @@
   ${EndIf}
 !macroend
 
+!ifndef CLASSES_KEY
+  !define CLASSES_KEY "Software\Classes"
+!endif
+
+; Releases up to 1.4.7 made themselves the default program for source, text and
+; Markdown files. Hand each type back to what it opened with before, which the
+; first of those installs saved under the app's former name.
+!macro RELEASE_FILE_TYPES
+  StrCpy $R6 0
+  ${Do}
+    EnumRegKey $R7 SHCTX "${CLASSES_KEY}" $R6
+    ${If} $R7 == ""
+      ${Break}
+    ${EndIf}
+    IntOp $R6 $R6 + 1
+    StrCpy $R8 $R7 1
+    ${If} $R8 == "."
+      ReadRegStr $R8 SHCTX "${CLASSES_KEY}\$R7" ""
+      ${If} $R8 == "awei-work Document"
+      ${OrIf} $R8 == "Terax Document"
+        ReadRegStr $R9 SHCTX "${CLASSES_KEY}\$R7" "awei-work Document_backup"
+        ${If} $R9 == ""
+        ${OrIf} $R9 == "awei-work Document"
+        ${OrIf} $R9 == "Terax Document"
+          ReadRegStr $R9 SHCTX "${CLASSES_KEY}\$R7" "Terax Document_backup"
+        ${EndIf}
+        ${If} $R9 == ""
+        ${OrIf} $R9 == "awei-work Document"
+        ${OrIf} $R9 == "Terax Document"
+          DeleteRegValue SHCTX "${CLASSES_KEY}\$R7" ""
+        ${Else}
+          WriteRegStr SHCTX "${CLASSES_KEY}\$R7" "" $R9
+        ${EndIf}
+      ${EndIf}
+      DeleteRegValue SHCTX "${CLASSES_KEY}\$R7" "awei-work Document_backup"
+      DeleteRegValue SHCTX "${CLASSES_KEY}\$R7" "Terax Document_backup"
+    ${EndIf}
+  ${Loop}
+  DeleteRegKey SHCTX "${CLASSES_KEY}\awei-work Document"
+  DeleteRegKey SHCTX "${CLASSES_KEY}\Terax Document"
+  ; SHCNE_ASSOCCHANGED
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro RELEASE_FILE_TYPES
+
   WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInTerax" "" "Open in awei-work"
   WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInTerax" "Icon" '"$INSTDIR\awei-work.exe",0'
   WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInTerax" "NoWorkingDirectory" ""

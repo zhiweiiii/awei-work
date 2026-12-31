@@ -3,6 +3,7 @@ import { useJumpHistory } from "@/modules/editor/lib/useJumpHistory";
 import type { EditorLocation } from "@/modules/editor/lib/navigationHistory";
 import { useIdleWindows } from "@/app/hooks/useIdleWindows";
 import { useLaunchFiles } from "@/app/hooks/useLaunchFiles";
+import { useLaunchFolder } from "@/app/hooks/useLaunchFolder";
 import { useProjectAgentRestore } from "@/app/hooks/useProjectAgentRestore";
 import {
   ResizableHandle,
@@ -848,20 +849,34 @@ export default function App() {
   // Cold start: `--run` opens one terminal tab in the launch dir and types the
   // command. Gated on `booted` for the same reason as launch files above, and
   // drained once so a dev-mode remount can't run the command twice.
-  useEffect(() => {
-    if (!booted) return;
-    void (async () => {
-      const command = await consumeLaunchCommand();
-      if (!command) return;
-      const { leafId } = newCommandTab(getLaunchDir());
+  const runLaunchCommand = useCallback(
+    async (command: string, cwd?: string) => {
+      const { leafId } = newCommandTab(cwd);
       await whenSessionReady(leafId);
       if (!writeToSession(leafId, `${command}\r`)) {
         console.error(
           "[awei-work] launch terminal closed before --run could start",
         );
       }
-    })();
-  }, [booted, newCommandTab]);
+    },
+    [newCommandTab],
+  );
+  useEffect(() => {
+    if (!booted) return;
+    void consumeLaunchCommand().then((command) => {
+      if (command) return runLaunchCommand(command, getLaunchDir());
+    });
+  }, [booted, runLaunchCommand]);
+
+  const openLaunchFolder = useCallback(
+    (dir: string | undefined, command: string | null) => {
+      useSsh.getState().hide();
+      if (command) void runLaunchCommand(command, dir);
+      else if (dir) cdInNewTab(dir);
+    },
+    [runLaunchCommand, cdInNewTab],
+  );
+  useLaunchFolder(booted, openLaunchFolder);
 
   const handlePathRenamed = useCallback(
     (from: string, to: string, workspace: WorkspaceEnv) => {

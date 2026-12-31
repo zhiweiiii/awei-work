@@ -4,7 +4,7 @@ use modules::{
     dsh, fs, gateway, git, history, lsp, pet, pty, schedule, sessions, shell, ssh, updater, usage,
     web, workspace,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_window_state::StateFlags;
@@ -133,11 +133,11 @@ fn split_launch_args(args: Vec<String>) -> (Option<String>, Vec<String>) {
     (command, paths)
 }
 
-fn parse_launch_target() -> (LaunchTarget, Option<String>) {
-    let (command, paths) = split_launch_args(std::env::args().skip(1).collect());
+fn parse_launch_target(args: Vec<String>, cwd: &Path) -> (LaunchTarget, Option<String>) {
+    let (command, paths) = split_launch_args(args.into_iter().skip(1).collect());
     let entries = paths
         .into_iter()
-        .filter_map(|arg| std::fs::canonicalize(arg).ok())
+        .filter_map(|arg| std::fs::canonicalize(cwd.join(arg)).ok())
         .filter_map(|path| {
             let meta = std::fs::metadata(&path).ok()?;
             Some(if meta.is_dir() {
@@ -148,6 +148,35 @@ fn parse_launch_target() -> (LaunchTarget, Option<String>) {
         })
         .collect();
     (resolve_launch_target(entries), command)
+}
+
+#[derive(Clone, serde::Serialize)]
+struct LaunchFolder {
+    dir: Option<String>,
+    command: Option<String>,
+}
+
+/// Runs in the instance already open when the app is started again.
+fn launched_again(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let (launch, command) = parse_launch_target(args, Path::new(cwd));
+    if let Some(dir) = &launch.dir {
+        let _ = app.state::<workspace::WorkspaceRegistry>().authorize(dir);
+    }
+    if command.is_some() || (launch.dir.is_some() && launch.files.is_empty()) {
+        let folder = LaunchFolder {
+            dir: launch.dir,
+            command,
+        };
+        let _ = app.emit_to("main", "terax:open-folder", folder);
+    }
+    if !launch.files.is_empty() {
+        let _ = app.emit_to("main", "terax:open-file", launch.files);
+    }
 }
 
 #[tauri::command]
@@ -226,11 +255,17 @@ fn close_settings_window(app: &tauri::AppHandle) {
 pub fn run() {
     // Every HTTPS client needs this, including Java startup before an update check.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (launch, launch_command) = parse_launch_target();
+    let (launch, launch_command) = parse_launch_target(std::env::args().collect(), Path::new(""));
     let cli_dir = launch.dir.clone();
     workspace::init_launch_cwd(cli_dir.as_deref());
 
-    let builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default();
+    // Must be the first plugin. A development build runs beside the installed app.
+    if !cfg!(debug_assertions) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            launched_again(app, args, &cwd);
+        }));
+    }
     builder
         // Skip restoring VISIBLE — frontend calls window.show() after first
         // paint so the user never sees a transparent window-shadow flash on
