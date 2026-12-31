@@ -8,6 +8,7 @@ import App from "./app/App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { initLaunchDir } from "./lib/launchDir";
 import { USE_CUSTOM_WINDOW_CONTROLS } from "./lib/platform";
+import { logStalls } from "./lib/stallLog";
 
 // A redirected preview must not start a second app or reap the parent's PTYs.
 if (window.top !== window.self)
@@ -16,6 +17,8 @@ if (window.top !== window.self)
 if (USE_CUSTOM_WINDOW_CONTROLS) {
   document.documentElement.dataset.chrome = "borderless";
 }
+
+logStalls();
 
 // Render-instrumentation overlay, opt-in: `VITE_REACT_SCAN=true pnpm dev`.
 // Dev-only dynamic import so it never reaches the production bundle.

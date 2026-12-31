@@ -1,6 +1,7 @@
 import { useGroupDeleteGuard } from "@/app/hooks/useGroupDeleteGuard";
 import { useJumpHistory } from "@/modules/editor/lib/useJumpHistory";
 import type { EditorLocation } from "@/modules/editor/lib/navigationHistory";
+import { useIdleWindows } from "@/app/hooks/useIdleWindows";
 import { useLaunchFiles } from "@/app/hooks/useLaunchFiles";
 import { useProjectAgentRestore } from "@/app/hooks/useProjectAgentRestore";
 import {
@@ -514,6 +515,7 @@ export default function App() {
     },
     [disposeTab],
   );
+  useIdleWindows(tabs, activeId, disposeTab);
 
   const {
     pendingCloseTab,

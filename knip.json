@@ -12,7 +12,6 @@
   "ignore": ["src/components/ui/**"],
   "ignoreDependencies": [
     "@tauri-apps/cli",
-    "@tauri-apps/plugin-log",
     "@tauri-apps/plugin-window-state",
     "@fontsource-variable/inter",
     "@fontsource/jetbrains-mono"
